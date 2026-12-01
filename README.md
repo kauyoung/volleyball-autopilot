@@ -215,8 +215,10 @@ to find every line that needs a personal value.
    stops, taking a point away and ending early are under **Something went
    wrong?**. When the match is won, a 30-second countdown says when to stop
    the camera; tap **FINISH MATCH** — the file is sent to Google Drive
-   automatically if you set that up, and **Save the match file** (under
-   **Scores didn't send?**) is always there as a backup. Once opened, the
+   automatically if you set that up (with **Save the match file** under
+   **Scores didn't send?** as a backup). Without Google Drive, **Save the
+   match file** is the main button on the last screen, and **Start a new
+   match** asks again if the file hasn't been saved yet. Once opened, the
    page keeps a copy on the phone, so it reopens even with no signal.
 
    > **Open it from a web link, not as a file.** Don't copy the HTML onto the

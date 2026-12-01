@@ -578,9 +578,11 @@
     </div>
     <div class="banner" id="driveStatus" hidden style="margin-top: var(--s2);"></div>
     <div class="stack" style="margin-top: var(--s2);">
+      <!-- Shown only when Google Drive upload isn't set up: then this is the only way to get the file out -->
+      <button class="btn btn-big btn-go" id="saveMainBtn" hidden>Save the match file</button>
       <button class="btn btn-dark" id="newMatchBtn">Start a new match</button>
     </div>
-    <details class="more">
+    <details class="more" id="saveMore">
       <summary>Scores didn't send?</summary>
       <div class="stack">
         <button class="btn btn-plain" id="exportBtn">Save the match file</button>
@@ -1359,7 +1361,10 @@ function renderDone() {
   refreshDriveStatus();
 }
 
-confirmTap('newMatchBtn', 'Not uploaded to Google Drive yet. Tap again to start anyway.', () => {
+// With Google Drive: warn while an upload is still waiting. Without it: warn until the match file was saved.
+confirmTap('newMatchBtn', () => DRIVE_URL ? 'Not uploaded to Google Drive yet. Tap again to start anyway.'
+                                          : 'Match file not saved yet. Tap again to start anyway.', () => {
+  matchSaved = false;
   startTime = null; running = false; paused = false; startFocus = [];
   pausedTotal = 0; pauseStartedAt = null;
   events = []; setHistory = []; recordings = []; forcedSets = [];
@@ -1373,7 +1378,7 @@ confirmTap('newMatchBtn', 'Not uploaded to Google Drive yet. Tap again to start 
   el('driveStatus').hidden = true;
   refreshLog(); refreshSetHistory();
   render();
-}, { needed: () => !!DRIVE_URL && loadPending().length > 0, ms: 5000 });
+}, { needed: () => DRIVE_URL ? loadPending().length > 0 : (events.length > 0 && !matchSaved), ms: 5000 });
 
 // ===========================================================================
 // MATCH FILE (read by apply-match.lua). Same format + (2026-09-28) extra
@@ -1549,8 +1554,9 @@ function refreshDriveStatus() {
 window.addEventListener('online', () => flushDriveUploads(false));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flushDriveUploads(false); });
 
-// Manual export (backup only)
-el('exportBtn').addEventListener('click', async () => {
+// Save the match file: the main button when Google Drive isn't set up, otherwise a backup under "Scores didn't send?"
+let matchSaved = false;   // this match's file was shared or downloaded (so "Start a new match" needn't warn)
+async function saveMatchFile() {
   if (events.length === 0) return;
   const json = JSON.stringify(buildMatchData(), null, 1);
   const filename = matchFilename();
@@ -1559,6 +1565,7 @@ el('exportBtn').addEventListener('click', async () => {
     const file = new File([blob], filename, { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file] });   // files only — a title creates a stray .txt on some targets
+      matchSaved = true; showToast('Match file saved');
       return;
     }
   } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1567,7 +1574,11 @@ el('exportBtn').addEventListener('click', async () => {
   a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   URL.revokeObjectURL(url);
-});
+  matchSaved = true; showToast('Match file saved to Downloads');
+}
+el('exportBtn').addEventListener('click', saveMatchFile);
+el('saveMainBtn').addEventListener('click', saveMatchFile);
+if (!DRIVE_URL) { el('saveMainBtn').hidden = false; el('saveMore').hidden = true; }
 
 // ---- Message toast ----
 let toastTimer = null;
