@@ -6,6 +6,7 @@ const CACHE = 'vbap-v1';   // change the number when the logo, icons or font cha
 const PAGE = './';
 const FILES = ['./', 'favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
                'inter-latin.woff2', 'manifest.webmanifest'];
+const KEPT_PATHS = new Set(FILES.filter(f => f !== './').map(f => new URL(f, self.registration.scope).pathname));
 
 self.addEventListener('install', e => {
   // one by one, so a single missing file can't stop the rest from being kept
@@ -44,7 +45,8 @@ self.addEventListener('fetch', e => {
     })());
     return;
   }
-  if (!FILES.includes(url.pathname.replace(/^\//, ''))) return;   // anything else: normal internet
+  // compare full paths, so it also works when the app sits in a folder (GitHub: /volleyball-autopilot/scorekeeper/)
+  if (!KEPT_PATHS.has(url.pathname)) return;   // anything else: normal internet
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const kept = await cache.match(req, { ignoreSearch: true });
