@@ -563,7 +563,7 @@
       <div class="countdown" id="moCount"><span id="moCountNum">0:30</span><span id="moCountText">Keep the camera recording for the celebration</span></div>
       <ol class="steps">
         <li><span class="num">1</span><span>When the countdown ends, stop recording on the camera.</span></li>
-        <li><span class="num">2</span><span>Tap <b>FINISH MATCH</b>. The scores upload to Google Drive by themselves.</span></li>
+        <li><span class="num">2</span><span id="finishNote">Tap <b>FINISH MATCH</b>. The scores upload to Google Drive by themselves.</span></li>
       </ol>
       <button class="btn btn-big btn-go" id="finishBtn">FINISH MATCH</button>
     </div>
@@ -1263,6 +1263,8 @@ function endMatch() {
   hideSnack();
   render();
   queueDriveUpload();
+  // No Google Drive: download the file right away (this runs from a tap, so the browser allows it).
+  if (!DRIVE_URL) downloadMatchFile();
 }
 
 // 2026-11-04: match over -> 30 s countdown, so a stand-in knows when to stop the camera
@@ -1569,16 +1571,28 @@ async function saveMatchFile() {
       return;
     }
   } catch (e) { if (e && e.name === 'AbortError') return; }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  matchSaved = true; showToast('Match file saved to Downloads');
+  downloadMatchFile();
+}
+// Straight to Downloads, no share menu. Used by FINISH MATCH (no Google Drive) and when sharing isn't available.
+function downloadMatchFile() {
+  if (events.length === 0) return;
+  try {
+    const blob = new Blob([JSON.stringify(buildMatchData(), null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = matchFilename();
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);   // some phones read the file a moment after the click
+    matchSaved = true; showToast('Match file saved to Downloads');
+  } catch (e) {}
 }
 el('exportBtn').addEventListener('click', saveMatchFile);
 el('saveMainBtn').addEventListener('click', saveMatchFile);
-if (!DRIVE_URL) { el('saveMainBtn').hidden = false; el('saveMore').hidden = true; }
+if (!DRIVE_URL) {
+  el('saveMainBtn').hidden = false; el('saveMore').hidden = true;
+  el('saveMainBtn').textContent = 'Send the match file';   // it's already in Downloads; this opens the share menu
+  el('finishNote').innerHTML = 'Tap <b>FINISH MATCH</b>. The match file saves to this phone\'s Downloads.';
+}
 
 // ---- Message toast ----
 let toastTimer = null;
