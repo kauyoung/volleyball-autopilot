@@ -219,6 +219,14 @@ to find every line that needs a personal value.
    **Scores didn't send?**) is always there as a backup. Once opened, the
    page keeps a copy on the phone, so it reopens even with no signal.
 
+   > **Open it from a web link, not as a file.** Don't copy the HTML onto the
+   > phone and tap it in Downloads: the browser ties the saved scores to that
+   > exact file address, so they can be lost if the tab closes, and the
+   > offline copy can't install. Use the
+   > [hosted copy](https://kauyoung.github.io/volleyball-autopilot/scorekeeper/volleyball-scorekeeper.html)
+   > (or your own, see below) and add it to your Home Screen. The page shows a
+   > warning if it was opened as a file.
+
    <p>
    <img src="docs/scorekeeper-setup.png" width="260" alt="Scorekeeper setup screen: our team, other team, and how many sets (sets to 25 or 15, best 2 of 3, 2 sets only, scrimmage)">
    &nbsp;
