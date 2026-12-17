@@ -206,6 +206,21 @@ def camera_clips(folder):
     return clips
 
 
+def framing_vf(folder):
+    """2026-12-08: thumbnail candidates use the match's framing (auto_zoom: the decided one, else the proposal)"""
+    for name, key in (("zoom-choice.json", None), ("zoom-proposal.json", "proposal")):
+        try:
+            j = json.load(open(os.path.join(folder, "_workflow", name), encoding="utf-8"))
+            fr = j[key] if key else j
+            z, fx, fy = float(fr["zoom"]), float(fr["x"]), float(fr["y"])
+            if z <= 1:
+                return []
+            return ["-vf", f"crop=iw/{z}:ih/{z}:(iw-iw/{z})*{fx}:(ih-ih/{z})*{fy}"]
+        except Exception:
+            continue
+    return []
+
+
 def cmd_candidates(count=9):
     from PIL import Image, ImageDraw
     info = load_info()
@@ -242,7 +257,7 @@ def cmd_candidates(count=9):
             if t < acc + d:
                 out = os.path.join(CAND_DIR, f"cand-{i + 1:02d}.jpg")
                 subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t - acc:.3f}", "-i", f,
-                                "-frames:v", "1", "-q:v", "2", out], check=True)
+                                "-frames:v", "1"] + framing_vf(info["folder"]) + ["-q:v", "2", out], check=True)
                 thumbs.append((i + 1, out, t))
                 # motion pair for "thumbnail auto" (2026-10-08): small frames at t and t+0.5 s
                 for tag, dt in (("a", 0.0), ("b", 0.5)):

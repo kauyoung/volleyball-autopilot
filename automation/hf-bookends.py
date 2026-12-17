@@ -21,7 +21,7 @@ Render time savers:
   * The raw renders are cached in hyperframes\\_renders\\ with the data they were
     made from; a re-run for the same match skips straight to the ~20 s assembly.
 """
-import datetime, hashlib, json, os, re, shutil, subprocess, time
+import datetime, glob, hashlib, json, os, re, shutil, subprocess, time
 
 WORK = r"C:\Users\YOURNAME\scoreboard-pipeline"
 HF = os.path.join(WORK, "hyperframes")
@@ -156,7 +156,7 @@ def intro_name2(p):
 
 
 def build_data(kind, p, logo_for, tdir):
-    info = json.load(open(os.path.join(WORK, "youtube-info.json"), encoding="utf-8"))
+    info = json.load(open(globals().get("INFO_PATH") or os.path.join(WORK, "youtube-info.json"), encoding="utf-8"))
     fmt, detail = _format(info)
     clubs, overrides = _names()
     os.makedirs(os.path.join(tdir, "logos"), exist_ok=True)
@@ -211,33 +211,116 @@ def _raw(kind, data, log):
     """render (or reuse) the template's moving part -> path, frame count"""
     tdir = os.path.join(HF, "team-intro" if kind == "intro" else "team-final")
     os.makedirs(RAW, exist_ok=True)
-    out = os.path.join(RAW, f"{kind}-raw.mov")
     key = hashlib.sha1((json.dumps(data, sort_keys=True) + _tree_hash(tdir)).encode()).hexdigest()
-    keyf = out + ".key"
-    if os.path.exists(out) and os.path.exists(keyf) and open(keyf).read() == key:
+    # 2026-11-23 (speed review #2): one cached render PER MATCH DATA (was one slot per kind), so run-tournament can
+    # render every match's intro/FINAL ahead (prewarm-bookends.py) and setup just reuses it
+    out = os.path.join(RAW, f"{kind}-{key[:16]}.mov")
+    busy = os.path.join(RAW, f"_busy-{kind}-{key[:16]}.txt")
+    t_w = time.time()
+    def _mine():
+        try:
+            return open(busy).read().strip() == str(os.getpid())
+        except OSError:
+            return False
+    while not os.path.exists(out) and os.path.exists(busy) and not _mine() \
+            and time.time() - os.path.getmtime(busy) < 15 * 60 \
+            and time.time() - t_w < 10 * 60:          # the head start is drawing this very screen -> wait, don't redo it
+        time.sleep(3)
+    if time.time() - t_w > 5:
+        log(f"{kind}: waited {time.time() - t_w:.0f} s for the head-start render")
+    if os.path.exists(out):
         n = _frames(out)
         if n:
             log(f"{kind}: reusing the render already made for this match ({n} frames)")
             return out, n
-    for f in (out, keyf):
-        if os.path.exists(f):
-            os.remove(f)
+    # each render draws from its own copy of the template, so two renders at once can't swap match data
+    import shutil as _sh
+    open(busy, "w").write(str(os.getpid()))
+    # 2026-11-23: a head-start (prewarm) render never runs at the same time as a setup render - when one HyperFrames
+    # render finishes, one running beside it can be cancelled ("render_cancelled_parent_exited", seen twice in the
+    # head-start tests). Setup's own intro + FINAL still render side by side (as approved in Oct); the prewarm render
+    # holds _render.lock and starts only while no setup render is busy; a setup render waits while the lock is held.
+    rlock = os.path.join(RAW, "_render.lock")
+    pre = bool(globals().get("PREWARM"))
+    t_l = time.time()
+    def _others():
+        return [f for f in glob.glob(os.path.join(RAW, "_busy-*.txt")) if f != busy
+                and time.time() - os.path.getmtime(f) < 15 * 60]
+    def _lock_fresh():
+        try:
+            return time.time() - os.path.getmtime(rlock) < 12 * 60
+        except OSError:
+            return False
+    while time.time() - t_l < 15 * 60:
+        if pre:
+            if _others():
+                time.sleep(2); continue
+            try:
+                fd = os.open(rlock, os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, f"{os.getpid()} {kind}".encode()); os.close(fd)
+            except FileExistsError:
+                if not _lock_fresh():
+                    try:
+                        os.remove(rlock)
+                    except OSError:
+                        pass
+                time.sleep(2); continue
+            if _others():                             # a setup render started at the same moment: let it go first
+                os.remove(rlock); time.sleep(2); continue
+            break
+        else:
+            if _lock_fresh():
+                time.sleep(2); continue
+            break
+    if time.time() - t_l > 5:
+        log(f"{kind}: waited {time.time() - t_l:.0f} s for another animation render to finish")
+    work = os.path.join(RAW, f"_tpl-{kind}-{os.getpid()}-{int(time.time())}")
+    _sh.copytree(tdir, work)
+    tdir_tpl, tdir = tdir, work
     open(os.path.join(tdir, "match.js"), "w", encoding="utf-8").write(
         "// written by hf-bookends.py for this match\nwindow.MATCH = " + json.dumps(data, ensure_ascii=False) + ";\n")
+    final_out, out = out, os.path.join(RAW, f"_part-{kind}-{os.getpid()}-{key[:8]}.mov")   # not matched by the prune
     env = dict(os.environ, HYPERFRAMES_SKIP_SKILLS="1", NO_COLOR="1")
     t0 = time.time()
     # The templates are laid out at 3840x2160 (#scene zoom 2), so Chrome draws 4K
     # directly and the fast drawElement capture can run (measured 2026-10-04 on the
     # PC: intro 39 s vs 73 s with --resolution 4k upscaling; identical pictures).
-    r = subprocess.run([NPX, "--yes", HF_PKG, "render", "--fps", f"{FPS_NUM}/{FPS_DEN}", "--format", "mov",
-                        "--workers", WORKERS, "--experimental-fast-capture=true", "--quiet", "--output", out],
-                       cwd=tdir, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=900, creationflags=NOWIN)
+    try:
+        r = subprocess.run([NPX, "--yes", HF_PKG, "render", "--fps", f"{FPS_NUM}/{FPS_DEN}", "--format", "mov",
+                            "--workers", WORKERS, "--experimental-fast-capture=true", "--quiet", "--output", out],
+                           cwd=tdir, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=900, creationflags=NOWIN)
+    except BaseException:
+        for f_ in ([rlock] if pre else [busy]):        # never leave the lock behind; a head start keeps its busy marker
+            # through its retry (prewarm.py clears it) so setup waits for the retry instead of redrawing
+            try:
+                os.remove(f_)
+            except OSError:
+                pass
+        _sh.rmtree(tdir, ignore_errors=True)
+        raise
+    _sh.rmtree(tdir, ignore_errors=True)
     n = _frames(out) if os.path.exists(out) else 0
+    for f_ in ([rlock] + ([busy] if (r.returncode == 0 and n) else [])) if pre else [busy]:
+        try:
+            os.remove(f_)
+        except OSError:
+            pass
     if r.returncode != 0 or not n:
         tail = " ".join(((r.stdout or "") + (r.stderr or "")).split())[-300:]
         raise RuntimeError(f"HyperFrames render stopped (code {r.returncode}): {tail}")
-    open(keyf, "w").write(key)
+    try:
+        os.replace(out, final_out)                    # whole file in one step: a reader never sees half a render
+    except OSError:
+        if not os.path.exists(final_out):
+            raise
+        os.remove(out)                                # another render of the same data won the race - same picture
+    out = final_out
+    keep = sorted(glob.glob(os.path.join(RAW, f"{kind}-*.mov")), key=os.path.getmtime)
+    for old in keep[:-16]:                            # keep the newest 16 per kind (~a few tournaments)
+        try:
+            os.remove(old)
+        except OSError:
+            pass
     log(f"{kind}: HyperFrames render {n} frames in {time.time() - t0:.0f} s")
     return out, n
 

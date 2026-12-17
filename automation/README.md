@@ -112,3 +112,24 @@ After a five-match tournament day with a Resolve crash, a silent stop and a brok
   upload thread that never stalls; optional **auto-upload** when nothing is flagged (`auto-upload.txt`, "hold" via
   `upload-hold.txt`); the archive to the external drive starts by itself.
 - **Setup**: `team-setup.py` + `team-config.example.json`, and the Claude run sheet in `skill/volleyball-autopilot/`.
+
+## iPhone footage and a leaner run (December 2026)
+
+- **iPhone as the camera, no re-encode** (`iphone_ingest.py`, run by the pre-flight): clips come straight off the
+  phone over USB-C (or from a Google Drive upload folder when travelling) into an inbox, then each one is **remuxed**,
+  not converted. Every frame the phone shows is kept bit-for-bit (checked: frame count, decoded pictures, rotation
+  flag); only the timestamps change to a steady 59.94 fps, the rate the whole pipeline uses. The phone's "60 fps" is
+  really ~59.976 with occasional long frames, so the sound is stretched by ~0.05 % (inaudible) to match, and a small
+  real-time -> video-time table beside each clip (`<clip>.iphone`) lets `camera-time.py` and `sync-check.py` put
+  every score tap on the right frame. A 25-minute clip takes about a minute (disk speed) instead of a 10-15 minute GPU
+  conversion. Clips that are not ~60 fps (e.g. the phone dropped to 30 in a dim gym) fall back to a GPU conversion.
+- **Remuxed clips act like a camera card** on the footage drive, so `copy-card.py` picks them by clock time and
+  hard-links them into the match folder (no second copy).
+- **Time zones**: clock times from the scorekeeper are compared in the PC's local time (the scorekeeper stores its own
+  zone), so a tournament played in another time zone needs no hand setup; folder names keep the local match time.
+- **iPhone footage is used as filmed** (no automatic zoom or brightness step), so a one-shot run asks nothing.
+- **Leaner monitoring**: `workflow-status.py` prints one line for the assistant's check-ins (`OK ... next check in N
+  min` / `ACT: ...` / `DONE: ...`); check-ins every 10 min until the first export starts, then every 30.
+- Tested end to end on real phone footage (a 51-minute match with three camera stops): every frame exported, score
+  timing identical to the earlier converted version, export speed unchanged (~0.5x real time).
+

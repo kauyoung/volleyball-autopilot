@@ -57,7 +57,75 @@ HEVC = os.environ.get("TAVO_CODEC", "hevc").lower() != "h264"
 # 2026-10-26 perf test (20 s of the Oct 25 Maverick clip, 4K60, brightened): p5 15.8 s, p4 12.1 s
 # (-23 %), same size, SSIM 0.98255 vs 0.98259 against a near-lossless reference -> p4 by default
 PRESET = os.environ.get("TAVO_PRESET", "p4")
-LUT = "lutyuv=y='clip(((pow(clip((val-16)/219\\,0\\,1)*1.06\\,0.85))*219+16)\\,16\\,235)'"
+AB_LUT = None   # set in main(): the YouTube video's auto-brightness (2026-12-06, the owner: TAVO must match the YouTube look)
+
+
+def lut_for(sl, pw):
+    """luma curve = Resolve's CDL slope/power; chroma x slope^power so colour matches the RGB CDL too
+    (2026-12-06 test, Dec 5 Eastview/Fury frames: luma-only lost ~15 % saturation; with this the mean difference
+    to the Resolve-style RGB result is ~1.3/255). _overlay_check\\tavo-look\\"""
+    k = round(sl ** pw, 3)
+    uv = f"clip((val-128)*{k}+128\\,16\\,240)"
+    return (f"lutyuv=y='clip(((pow(clip((val-16)/219\\,0\\,1)*{sl}\\,{pw}))*219+16)\\,16\\,235)'"
+            f":u='{uv}':v='{uv}'")
+
+
+LUT = lut_for(1.06, 0.85)   # the "brighter" picture option (was luma-only before 2026-12-06)
+PIC_VF = None                # set in main(): the YouTube picture choice's zoom (+ its brightness), CPU filters
+
+
+def picture_choice(folder):
+    """2026-12-06 ("use the YouTube edit - zoomed or brightened - for all TAVO versions"): the picture
+    choice run-match / run-tournament applied to the YouTube video, from <folder>\\_workflow\\picture-choice.json
+    {"label", "zoom", "slope", "power", "anchor"}. Launched by prepare-match setup (no TAVO_INFO) the choice is
+    made later, so wait for the file (max 45 min, then fall back with a *** line)."""
+    pf = os.path.join(folder, "_workflow", "picture-choice.json")
+    if "TAVO_INFO" not in os.environ:
+        t0 = time.time()
+        while not os.path.exists(pf) and time.time() - t0 < 45 * 60:
+            if t0 and time.time() - t0 < 1:
+                log("waiting for the YouTube picture choice (picture-choice.json) …")
+            time.sleep(15)
+        if not os.path.exists(pf):
+            log("*** no picture-choice.json after 45 min - TAVO uses auto brightness only, no zoom")
+    try:
+        j = json.load(open(pf, encoding="utf-8"))
+        return float(j.get("zoom", 1)), float(j.get("slope", 1)), float(j.get("power", 1)), j.get("anchor", "top"), j.get("label", "")
+    except Exception:
+        return None
+
+
+def zoom_vf(z, anchor, look):
+    """same framing as run-match apply_picture: ZoomX/Y = z, Tilt keeps the top / bottom edge or the centre"""
+    w, h = int(3840 / z) // 2 * 2, int(2160 / z) // 2 * 2
+    x = (3840 - w) // 2
+    y = {"top": 0, "bottom": 2160 - h}.get(anchor, (2160 - h) // 2 // 2 * 2)
+    if str(anchor).startswith("xy:"):            # 2026-12-08: auto_zoom framing (x / y: 0 = left / top edge kept)
+        fx, fy = (float(v) for v in anchor[3:].split(","))
+        x, y = int(fx * (3840 - w)) // 2 * 2, int(fy * (2160 - h)) // 2 * 2
+    f = ["format=nv12", f"crop={w}:{h}:{x}:{y}", "scale=3840:2160:flags=bicubic" if K4 else "scale=1920:1080:flags=bicubic"]
+    return ",".join(f + ([look] if look else []))
+
+
+def auto_bright_lut(folder):
+    """2026-12-06: every TAVO file gets the same brightness as the YouTube video. Uses the match's own
+    <folder>\\_workflow\\auto-bright.json (written by run-match). Off only with TAVO_AUTO_BRIGHT=0, with
+    auto-bright.txt = off, or when TAVO_BRIGHT=1 (the "brighter" picture choice) already applies."""
+    if BRIGHT or os.environ.get("TAVO_AUTO_BRIGHT", "1") == "0":
+        return None, "brightness: " + ("YouTube 'brighter' choice" if BRIGHT else "as filmed (TAVO_AUTO_BRIGHT=0)")
+    try:
+        if open(os.path.join(WORK, "auto-bright.txt"), encoding="utf-8").read().strip().lower() == "off":
+            return None, "brightness: as filmed (auto-bright.txt = off)"
+    except Exception:
+        pass
+    try:
+        j = json.load(open(os.path.join(folder, "_workflow", "auto-bright.json"), encoding="utf-8"))
+        sl, pw = float(j.get("slope", 1)), float(j.get("power", 1))
+    except Exception:
+        return None, "brightness: as filmed (no auto-bright.json for this match)"
+    if sl == 1 and pw == 1:
+        return None, "brightness: as filmed (YouTube video unchanged too)"
+    return lut_for(sl, pw), f"brightness: matches the YouTube video (slope {sl} power {pw})"
 
 
 def log(msg, mode="a"):
@@ -136,7 +204,7 @@ def _vf_for(src):
         j = json.load(open(pf, encoding="utf-8"))
         if any(k in os.path.basename(src) for k in j.get("clips", [])):
             return j["vf"]
-    return None
+    return PIC_VF
 
 
 def encode(src, a, b, dst, gpu):
@@ -156,14 +224,14 @@ def encode(src, a, b, dst, gpu):
                "-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", src, "-vf", vf + ",format=yuv420p"] + common
     elif gpu:
         sc = "scale_cuda=format=nv12" if K4 else "scale_cuda=1920:1080:format=nv12"
-        if BRIGHT:
-            sc += ",hwdownload,format=nv12," + LUT
+        if BRIGHT or AB_LUT:
+            sc += ",hwdownload,format=nv12," + (LUT if BRIGHT else AB_LUT)
         cmd = ["ffmpeg", "-y", "-v", "error", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
                "-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", src, "-vf", sc] + common
     else:
         sc = "format=yuv420p" if K4 else "scale=1920:1080:flags=bicubic,format=yuv420p"
-        if BRIGHT:
-            sc += "," + LUT
+        if BRIGHT or AB_LUT:
+            sc += "," + (LUT if BRIGHT else AB_LUT)
         cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.3f}", "-to", f"{b:.3f}", "-i", src, "-vf", sc] + common
     return subprocess.run(cmd, capture_output=True, text=True)
 
@@ -171,9 +239,9 @@ def encode(src, a, b, dst, gpu):
 def tavo_suffix(folder):
     """2026-11-22 (FIXES-TODO #20): the same opponent twice in a day gave the same TAVO name. Default suffix =
     the stage from event.txt ("<event> \u00b7 Pool Play") + the match time from the folder name ("... 0859 vs ..."):
-    " (Pool Play, 08:59)" or " (08:59)". TAVO_SUFFIX still overrides it."""
+    " (Pool Play, 08h59)" or " (08h59)". TAVO_SUFFIX still overrides it."""
     if "TAVO_SUFFIX" in os.environ:
-        return os.environ["TAVO_SUFFIX"]
+        return re.sub(r'[:<>"/\\|?*]', "h", os.environ["TAVO_SUFFIX"])   # 2026-12-06: no Windows-illegal characters
     parts = [os.environ["TAVO_STAGE"].strip()] if os.environ.get("TAVO_STAGE", "").strip() else []   # from run-tournament --stage
     if not parts:
         try:
@@ -184,7 +252,7 @@ def tavo_suffix(folder):
             pass
     mt = re.search(r"\d{4}-\d{2}-\d{2} (\d{2})(\d{2}) vs ", os.path.basename(folder.rstrip("\\/")))
     if mt:
-        parts.append(f"{mt.group(1)}:{mt.group(2)}")
+        parts.append(f"{mt.group(1)}h{mt.group(2)}")   # 2026-12-06: NOT ":" - on NTFS it hid the video in a stream of a file named "...(Play Off, 17"
     return f" ({', '.join(parts)})" if parts else ""
 
 
@@ -197,6 +265,24 @@ def main():
     while os.path.exists(out):
         out = os.path.join(folder, f'{info["date"]} {info["team1"]} vs {info["team2"]} - TAVO v{k}.mp4'); k += 1
     log(f"make-tavo: {folder}", "w")
+    global AB_LUT, PIC_VF, BRIGHT
+    pc = picture_choice(folder)
+    if pc and (pc[0] != 1 or pc[1] != 1 or pc[2] != 1):
+        z, sl, pw, anchor, label = pc
+        BRIGHT = False                              # the choice file wins over TAVO_BRIGHT
+        if sl != 1 or pw != 1:
+            look, lline = lut_for(sl, pw), f"slope {sl} power {pw}"
+        else:                                       # zoom only: the YouTube video keeps its auto brightness
+            look, lline = auto_bright_lut(folder)
+        if z != 1:
+            PIC_VF = zoom_vf(z, anchor, look)
+            log(f"picture: same as the YouTube video - {label} (zoom {z}, {anchor} edge kept; {lline})")
+        else:
+            AB_LUT = look
+            log(f"picture: same as the YouTube video - {label} ({lline})")
+    else:
+        AB_LUT, abline = auto_bright_lut(folder)
+        log(abline)
     clips = camera_clips(folder)
     E = sum(d for _, d in clips)
     segs = segments(info["events"], E)

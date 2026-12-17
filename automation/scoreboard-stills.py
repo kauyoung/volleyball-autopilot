@@ -174,6 +174,19 @@ def _workroot(folder, project):
     return os.path.join(os.path.splitdrive(folder)[0] + "\\", "Scoreboard stills", _safe(project))
 
 
+def stills_render_running(p, folder):
+    """2026-12-06 (Codex review): True only when what renders right now is provably a scoreboard-pictures job of this
+    project: a job in its queue with status "Rendering" whose target folder is under this project's Scoreboard stills
+    work folder. Anything else (an export, unknown) -> False, so it is never stopped by us."""
+    root = os.path.normcase(os.path.abspath(_workroot(folder, p.GetName())))
+    for x in (p.GetRenderJobList() or []):
+        st_ = (p.GetRenderJobStatus(x.get("JobId")) or {}).get("JobStatus")
+        td = os.path.normcase(os.path.abspath(x.get("TargetDir") or ""))
+        if st_ == "Rendering" and (td == root or td.startswith(root + os.sep)):
+            return True
+    return False
+
+
 def _state_path(folder, project):
     return os.path.join(_workroot(folder, project), "state.json")
 
@@ -391,13 +404,28 @@ def _render_one(p, frame, tdir, name, alpha, fmt, codec, wait=25):
     p.SetRenderSettings({"SelectAllFrames": False, "MarkIn": frame, "MarkOut": frame, "TargetDir": tdir,
                          "CustomName": name, "ExportVideo": True, "ExportAudio": False, "ExportAlpha": alpha})
     j = p.AddRenderJob()
-    p.StartRendering([j], False)
+    if not j or not p.StartRendering([j], False):
+        p.DeleteAllRenderJobs()
+        return None
     t0 = time.time()
     while p.IsRenderingInProgress() and time.time() - t0 < wait:
         time.sleep(0.2)
+    if p.IsRenderingInProgress():
+        # 2026-12-06 (zz test after a Resolve restart: one sample frame needed ~5 min): a render still running here
+        # used to stay running after this returned - DeleteAllRenderJobs can't remove a running job - so the next
+        # SetCurrentRenderFormatAndCodec failed and the YouTube preset couldn't load. Stop it only when the running
+        # job is provably this sample (StopRendering stops whatever renders), and never carry on while one renders.
+        if (p.GetRenderJobStatus(j) or {}).get("JobStatus") == "Rendering":
+            p.StopRendering()
+            t1 = time.time()
+            while p.IsRenderingInProgress() and time.time() - t1 < 15:
+                time.sleep(0.2)
+        if p.IsRenderingInProgress():
+            raise RuntimeError("a scoreboard sample frame is still rendering and didn't stop")
+    ok = (p.GetRenderJobStatus(j) or {}).get("JobStatus") == "Complete"     # a stopped job's file is not a result
     p.DeleteAllRenderJobs()
     got = glob.glob(os.path.join(tdir, name + "*"))
-    return got[0] if got else None
+    return got[0] if (got and ok) else None
 
 
 # ---------------------------------------------------------------- the build, step by step
@@ -842,6 +870,10 @@ def step(p, tl, folder, end):
         return {"state": "waiting", "retry_s": 2, "msg": "scoreboard stills: " + (msg or stt["stage"])}
     except Exception as e:
         reason = str(e)[:300]
+        if p.IsRenderingInProgress():
+            # 2026-12-06 (Codex review): no clean-up (DeleteAllRenderJobs / restore) while something still renders
+            return {"state": "error", "msg": f"scoreboard stills failed ({reason}) while a render is still running - "
+                                             "nothing undone; stop the render, then rerun"}
         try:
             if stt:
                 stt["stage"] = "failed"; stt["reason"] = reason

@@ -79,7 +79,7 @@ goes to YouTube. See [November 2026 fixes](automation/README.md#score-timing-and
 ```mermaid
 flowchart TB
     A["📱 Phone app<br/>one tap per rally<br/>→ Google Drive"] --> D
-    C["🎥 Camera card<br/>4K60 clips"] --> D
+    C["🎥 iPhone (USB-C) or camera card<br/>4K60 clips"] --> D
     D["copy-card.py<br/>picks the clips<br/>by clock time"] --> K[("Backup drive<br/>verified copy")]
     D --> E["Resolve, auto<br/>scoreboard, cuts<br/>audio, wipes<br/>intro + FINAL"]
     E --> H["Export<br/>4K60 H.265"]
@@ -114,9 +114,11 @@ timestamped scoring events.
 
 ## Requirements
 
-- A 4K60-capable camera (this was built around a DJI Osmo Action-series
-  camera; any camera producing MP4/MOV/MXF files works with the assembly
-  script).
+- A 4K60-capable camera. The automated workflow now runs on an **iPhone** (clips
+  are remuxed to 59.94 fps without re-encoding, see
+  [automation/README.md](automation/README.md#iphone-footage-and-a-leaner-run-december-2026));
+  it was first built around a DJI Osmo Action-series camera, which still works.
+  Any camera producing MP4/MOV/MXF files works with the manual assembly script.
 - **DaVinci Resolve** — the manual workflow in `resolve-scripts/` is Lua run from
   Resolve's own Console and is meant to work on the free edition. The hands-off
   pipeline in `automation/` needs **DaVinci Resolve Studio**: it drives Resolve

@@ -148,6 +148,14 @@ def upload(a):
             raise
     vid = resp["id"]
     st(f"uploaded: https://youtu.be/{vid} ({(time.time() - t0) / 60:.1f} min)")
+    # 2026-11-22 (one-shot #28): recorded the moment YouTube has the video, so a restart never uploads it twice -
+    # even if the thumbnail / playlist / privacy steps below crash or fail. Full path (2026-12-01): pool/playoff
+    # rematches can share a file name. A wrong privacy is reported below and fixed in Studio, not by re-uploading.
+    try:
+        with open(os.path.join(W, "uploaded-log.txt"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S") + f"\t{os.path.basename(a.video)}\thttps://youtu.be/{vid}\t{os.path.abspath(a.video)}\n")
+    except OSError as e:
+        st(f"upload receipt NOT saved ({type(e).__name__}) - keep the video link before restarting")
     if a.thumb and os.path.exists(a.thumb):
         try:
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(a.thumb, mimetype="image/jpeg")).execute()

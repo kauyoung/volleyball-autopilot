@@ -16,6 +16,8 @@ Motion is cached per clip in W\\_sync-cache (keyed by size + modified time), so 
 a measurement doesn't decode the video again. Never changes anything.
 """
 import glob, json, os, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import iphone_ingest   # 2026-12-17: iPhone clips -> real-time -> video-time table
 import numpy as np
 W = r"C:\Users\YOURNAME\scoreboard-pipeline"
 FF = r"C:\ffmpeg\bin\ffmpeg.exe"; FP = r"C:\ffmpeg\bin\ffprobe.exe"
@@ -23,6 +25,8 @@ FPS = 10.0; WIN = (-12.0, 8.0); NW = 0x08000000
 LIMIT = 1.5      # s: |residual| above this -> FLAG
 LIMIT_OTHER = 6.0  # 2026-11-22 (#13): someone else scored on their own phone - their taps run a few s off the owner's
                    # (Nov 21, another parent: matches 2 + 3 checked by eye = fine at -2.0 to -5.2 s); clock itself is network time
+WIDE_SPREAD = 4.0  # s: a bootstrap spread wider than this = the set can't be judged (2026-12-06)
+BOOT = 40       # 2026-12-06: bootstrap resamples per set (uncertainty of the best shift)
 MARGIN = 0.04   # 2026-11-03: the pooled best match must beat the runner-up (> 3 s away) by this much to count as clear
 MAXLAG = 40      # x 0.2 s = +-8 s per search window
 CACHE = os.path.join(W, "_sync-cache")
@@ -87,6 +91,15 @@ def main(folder, measure=False, hint=None):
     cur = json.load(open(js[0], encoding="utf-8"))
     src = json.load(open(orig[0], encoding="utf-8")) if orig else cur
     other = bool(cur.get("otherScorer") or src.get("otherScorer"))      # 2026-11-22 (#13)
+    # 2026-11-22 21:40 ("usually just me or another parent ... maybe we don't need an extra line"): when nobody said who
+    # scored and the phone check could NOT confirm the owner's phone (clockConfirmed False - another parent's phone never switches
+    # to Mimo; all 4 of her Nov 21 matches), allow the other-phone range by itself. Nov 21: 5 of 5 then agree with the owner.
+    unconf = not other and cur.get("clockConfirmed") is False
+    loose = other or unconf
+    # 2026-12-05 (Codex + Claude, Riverside Rapids): a missing offsetApplied used to become 0.0 and produce a false FLAG
+    # (the folder's .json had been overwritten by the Drive original). No placed timing = nothing to check against.
+    if not measure and "offsetApplied" not in cur:    # (--measure runs BEFORE camera-time writes it - leave that alone)
+        return done("SYNC CHECK: skipped (the match folder's .json has no placed timing - camera-time.py output missing)")
     off = float(cur.get("offsetApplied") or 0.0)
     tpl = json.load(open(os.path.join(W, "sync-template.json"), encoding="utf-8"))
     ref = np.array(tpl["curve"], np.float32); T0 = float(tpl["offset"])
@@ -99,15 +112,19 @@ def main(folder, measure=False, hint=None):
     for c in clips:
         r = subprocess.run([FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream_tags=timecode", "-of", "csv=p=0", c],
                            capture_output=True, text=True, creationflags=NW)
-        tcs.append(tc2s(r.stdout.strip()))
+        try:
+            tcs.append(tc2s(r.stdout.strip()))
+        except Exception:
+            tcs.append(None)        # 2026-12-17: iPhone clips have no camera timecode -> file-name times (as camera-time)
     # 2026-11-03: same placement as camera-time for clips 2+ (timecode, or file-name times if the timecode jumped)
-    rel = [t - tcs[0] for t in tcs]
-    rel_tc_bad = cur.get("tcJumped") or os.environ.get("SYNC_TC_JUMPED") == "1"
+    rel_tc_bad = cur.get("tcJumped") or os.environ.get("SYNC_TC_JUMPED") == "1" or any(t is None for t in tcs)
+    rel = [t - tcs[0] for t in tcs] if not rel_tc_bad else []
     if rel_tc_bad:
         import datetime, re
         cams = [datetime.datetime.strptime(re.search(r"DJI_(\d{14})", os.path.basename(c)).group(1), "%Y%m%d%H%M%S").timestamp() for c in clips]
         rel = [c - cams[0] for c in cams]
     mot = [motion(c) for c in clips]
+    scs = [iphone_ingest.sidecar(c) for c in clips]          # 2026-12-17: None for DJI clips
 
     sets_taps = {}
     prev = None
@@ -122,13 +139,14 @@ def main(folder, measure=False, hint=None):
         segs = []
         for w in taps:
             for k, r0 in enumerate(rel):
-                p = w - (S - base + r0)
+                p = iphone_ingest.to_video_s(scs[k], w - (S - base + r0))
                 i0 = int(round((p + WIN[0]) * FPS)); i1 = i0 + int(round((WIN[1] - WIN[0]) * FPS))   # fixed length (2026-11-03)
                 if i0 >= 0 and i1 < len(mot[k]):
                     seg = mot[k][i0:i1]; segs.append(seg / (np.median(seg) + 1e-6)); break
         if len(segs) < 8:
             return None, len(segs)
         cv = np.convolve(np.mean(segs, axis=0), np.ones(5) / 5, mode="same")[::2]
+        curve.segs = np.array(segs)                     # 2026-12-06: kept for the uncertainty estimate below
         return cv, len(segs)
 
     def best_near(taps, centre):
@@ -138,7 +156,18 @@ def main(folder, measure=False, hint=None):
         if cv is None:
             return None, n
         corr, L = lag(cv[:len(ref)], ref[:len(cv)])
+        best_near.segs = curve.segs
         return (corr, base + T0 + L, n, abs(L) >= 7.8), n
+
+    def spread(segs, n_boot=BOOT, seed=7):
+        """2026-12-06 ("why do you keep flagging sync issues"): how much the best shift moves when the set's
+        points are resampled (bootstrap). Returns (lo, hi) = 10th / 90th percentile of the residual in s. Measured on
+        13 matches: 0.4-2 s for a clear set, up to 4 s for a weak one - so a fixed 1.5 s limit alone flags noise."""
+        rng = np.random.default_rng(seed); rs = []
+        for _ in range(n_boot):
+            cvb = np.convolve(segs[rng.integers(0, len(segs), len(segs))].mean(axis=0), np.ones(5) / 5, mode="same")[::2]
+            rs.append(-lag(cvb[:len(ref)], ref[:len(cvb)])[1])
+        return float(np.percentile(rs, 10)), float(np.percentile(rs, 90))
 
     def global_scan(taps):
         """2026-11-03: all taps of the match pooled (false matches differ per set, the true one doesn't);
@@ -170,7 +199,7 @@ def main(folder, measure=False, hint=None):
         print("MEASURE " + json.dumps({"global": g, "sets": []}))
         return
 
-    lines, meas = [], []
+    lines, meas, judged = [], [], []
     for s in sorted(sets_taps):
         taps = sets_taps[s]
         if measure:
@@ -194,21 +223,54 @@ def main(folder, measure=False, hint=None):
             lines.append(f"SYNC CHECK: set {s} - too few points to check ({n})"); continue
         corr, need, n, edge = b
         resid = off - need                             # + = scores late, - = scores early
-        if corr < 0.6 or edge:
+        lim = LIMIT_OTHER if loose else LIMIT
+        weak = corr < 0.6 or edge
+        lo, hi = spread(best_near.segs) if not weak else (resid, resid)
+        sp = f"spread {lo:+.1f}..{hi:+.1f} s"
+        if weak:
             lines.append(f"SYNC CHECK: set {s} - pattern unclear (match {corr:.2f}), not judged")
-        elif other and abs(resid) <= LIMIT_OTHER:
-            lines.append(f"SYNC CHECK: set {s} OK ({resid:+.1f} s, match {corr:.2f}; someone else scored - "
-                         f"their taps run {abs(resid):.0f} s {'later' if resid > 0 else 'earlier'} than the owner's, within {LIMIT_OTHER:g} s)")
-        elif abs(resid) > (LIMIT_OTHER if other else LIMIT):
+        elif lo <= -7.8 or hi >= 7.8:
+            # 2026-12-06 (Codex review 10): resamples hitting the +-8 s search edge = the spread is cut off, not small
+            lines.append(f"SYNC CHECK: set {s} - pattern unclear ({resid:+.1f} s, match {corr:.2f}, {sp} reaches the search "
+                         f"edge), not judged")
+        elif hi - lo > max(WIDE_SPREAD, lim):            # (the other-phone rule judges to 6 s, so it tolerates a 6 s spread)
+            # 2026-12-06 (Codex review): an unstable fit is never "OK", wherever its best estimate falls
+            # (validation: Nov 19 Polar set 3 +7.4 s, spread -1.0..+7.4; Nov 1 South Shores set 1, spread -4.8..+6.5)
+            lines.append(f"SYNC CHECK: set {s} - pattern unclear ({resid:+.1f} s, match {corr:.2f}, {sp}), not judged")
+        elif abs(resid) > lim and lo <= lim and hi >= -lim:
+            # 2026-12-06 (Codex review): beyond the limit but the spread reaches back inside it - neither cleared nor a
+            # clear error -> unclear (check by eye), not OK
+            judged.append((s, resid, lo, hi))
+            lines.append(f"SYNC CHECK: set {s} - pattern unclear ({resid:+.1f} s, match {corr:.2f}, {sp} overlaps the "
+                         f"{lim:g} s limit) - check the first points by eye")
+        elif loose and abs(resid) <= LIMIT_OTHER and abs(resid) > LIMIT:
+            judged.append((s, resid, lo, hi))
+            who = "someone else scored" if other else "phone not confirmed as the owner's (likely another parent's)"
+            lines.append(f"SYNC CHECK: set {s} OK ({resid:+.1f} s, match {corr:.2f}, {sp}; {who} - "
+                         f"taps run {abs(resid):.0f} s {'later' if resid > 0 else 'earlier'}, within {LIMIT_OTHER:g} s)")
+        elif abs(resid) > lim:
+            judged.append((s, resid, lo, hi))
             # 2026-11-03: no confident "x s late" any more - rallies repeat every ~20 s, so a wrong clock can line up
             # with a false match; only "close to the applied timing" is reliable
             lines.append(f"FLAG: set {s} score timing doesn't line up with the video (nearest match {need:.1f} s, "
-                         f"applied {off:.1f} s, match {corr:.2f}) - camera clock may be off; check the first points by eye")
+                         f"applied {off:.1f} s, match {corr:.2f}, {sp}) - the motion pattern differs from the reference; "
+                         f"cause unclear (tap timing, play, or clock) - check the first points by eye")
         else:
-            lines.append(f"SYNC CHECK: set {s} OK ({resid:+.1f} s, match {corr:.2f})")
+            judged.append((s, resid, lo, hi))
+            lines.append(f"SYNC CHECK: set {s} OK ({resid:+.1f} s, match {corr:.2f}, {sp})")
+    # 2026-12-06: a real clock / start error moves EVERY set the same way; one odd set is usually tap timing or play
+    # (by the best estimate, not the interval: several sets all beyond the limit on the same side is evidence even when
+    # each one alone would be within its uncertainty)
+    flagged = [j for j in judged if abs(j[1]) > (LIMIT_OTHER if loose else LIMIT)]
+    if len(judged) >= 2 and len(flagged) == len(judged) and len({j[1] > 0 for j in judged}) == 1:
+        lines.append(f"FLAG: all judged sets differ in the same direction (~{np.median([j[1] for j in judged]):+.1f} s); "
+                     "cause unclear - check the first points by eye")
     how = str(cur.get("offsetHow") or "camera clock")
     if other:
         lines.append(f"SYNC CHECK: someone else scored on their phone - record->START gap ({off:g} s) is between two people, not checked")
+    elif unconf and how == "camera clock" and 10.0 < off <= 30.0:
+        lines.append(f"SYNC CHECK: record->START gap {off:g} s - phone not confirmed as the owner's (likely two people: "
+                     "one records, one taps START), not flagged up to 30 s")
     elif how == "camera clock" and not (-2.0 <= off <= 10.0) and not cur.get("clockConfirmed"):   # 2026-11-09: same window as camera-time.py (START up to 2 s before record = normal)
         # 2026-11-03: an unusual record->START wait is fine if the owner really waited - but a clock off by ~one rally
         # (~20 s) can fool the video check, so it is confirmed with the owner (holds the tournament upload until then)
@@ -217,18 +279,7 @@ def main(folder, measure=False, hint=None):
                      f"confirm with the owner (else the camera clock is off)")
     if not (how == "camera clock" or how == "set by hand"):
         lines.append(f"FLAG: score timing was not taken from the camera clock ({how[:120]}) - check the first points by eye")
-    bad = [l for l in lines if l.startswith("FLAG") or "unclear" in l]
-    if False and bad:                                  # 2026-11-03: whole-match scan is not reliable (rally period ~20 s)
-        g = global_scan(all_taps)
-        if g and g["clear"] and abs(g["need"] - off) > LIMIT:
-            lines.append(f"FLAG: whole-match check says the camera started {g['need']:.1f} s before START (applied {off:.1f} s; "
-                         f"match {g['corr']:.2f}, next best {g['rival_corr']:.2f}) - re-run with --rebuild --offset {g['need']:.1f}")
-        elif g and g["clear"]:
-            lines.append(f"SYNC CHECK: whole match OK ({off - g['need']:+.1f} s, match {g['corr']:.2f}, next best {g['rival_corr']:.2f})")
-        else:
-            lines.append("FLAG: score timing could not be confirmed from the video"
-                         + (f" (best {g['need']:.1f} s match {g['corr']:.2f} vs {g['rival_need']} s match {g['rival_corr']:.2f})" if g else "")
-                         + " - check the first points by eye")
+    # (2026-11-22 audit: the whole-match scan disabled on 2026-11-03 - rally period ~20 s - was removed; --measure still uses global_scan)
     open(out, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print("\n".join(lines))
 

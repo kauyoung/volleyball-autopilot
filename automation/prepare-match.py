@@ -163,6 +163,8 @@ def load_youtube_preset(p):
     p.LoadRenderPreset("H.264 Master"); time.sleep(2)
     have = p.GetRenderPresetList() or []
     name = next((n for n in (YT_PRESET_60, YT_PRESET_10) if n in have), YT_PRESET_8)
+    if os.environ.get("VB_YT_PRESET") in have:          # 2026-11-23: encoder speed tests only (zz)
+        name = os.environ["VB_YT_PRESET"]
     p.LoadRenderPreset(name); time.sleep(3)
     return p.GetCurrentRenderFormatAndCodec()
 
@@ -335,8 +337,15 @@ def setup():
         return out
 
     # 4) intro / summary plan, then the slow parts in the background
-    bp = subprocess.run([PY, W + r"\make-bookends.py", "plan"], capture_output=True, text=True, timeout=90,
-                        encoding="utf-8", errors="replace", env=UTF8)
+    # 2026-12-05 (Riverside Rapids): the plan reads every camera clip's frame count; with a card copy writing to E: at the same
+    # time it took over 90 s and crashed the setup. 300 s, and one retry after a timeout.
+    try:
+        bp = subprocess.run([PY, W + r"\make-bookends.py", "plan"], capture_output=True, text=True, timeout=300,
+                            encoding="utf-8", errors="replace", env=UTF8)
+    except subprocess.TimeoutExpired:
+        say("bookends: plan took over 5 min (disk busy?) - trying once more", out)
+        bp = subprocess.run([PY, W + r"\make-bookends.py", "plan"], capture_output=True, text=True, timeout=600,
+                            encoding="utf-8", errors="replace", env=UTF8)
     for l in bp.stdout.strip().splitlines():
         say("bookends: " + l, out)
     fade_end, fade_start = None, 0.0
@@ -748,6 +757,18 @@ def export():
                 f"expected {frames} — exporting parts instead)", out)
             single = None
     resolve.OpenPage("deliver")   # noqa: F821
+    if p.IsRenderingInProgress():
+        # 2026-12-06 (zz test): a scoreboard-pictures render left running made the preset load fail ("got exr").
+        # Stop it only when the running job is provably a pictures job of this project; anything else -> stop here.
+        if sbs is not None and sbs["stills_render_running"](p, folder):
+            p.StopRendering()
+            t_ = time.time()
+            while p.IsRenderingInProgress() and time.time() - t_ < 15:
+                time.sleep(0.5)
+        if p.IsRenderingInProgress():
+            say("ERROR: something is still rendering in this project - export not started", out)
+            return out
+        say("a leftover scoreboard-pictures render was stopped before the export", out)
     p.DeleteAllRenderJobs()
     if single:
         p.SetCurrentTimeline(single)
@@ -860,16 +881,19 @@ def export_status():
         say("joining the parts into one video (~1-3 min) — check again shortly", out)
         out.update({"rendering": True, "joining": True})
         return out
+    if not os.path.isfile(f):
         say(f"ERROR: export file not found: {f}", out)
         return out
-    pr = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                                    "stream=codec_type,codec_name,width,height,nb_frames,r_frame_rate",
-                                    "-of", "json", f], capture_output=True, text=True).stdout or "{}")
+    from export_validation import probe_export, validate_export
+    try:
+        pr = probe_export(f)
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+        say(f"ERROR: export could not be verified: {f}", out)
+        return out
     v = [x for x in pr.get("streams", []) if x.get("codec_type") == "video"]
     a = [x for x in pr.get("streams", []) if x.get("codec_type") == "audio"]
-    ok = (bool(v) and v[0].get("codec_name") == "hevc" and v[0].get("width") == 3840
-          and v[0].get("r_frame_rate") == "60000/1001" and int(v[0].get("nb_frames", 0)) == st.get("export_frames")
-          and bool(a) and a[0].get("codec_name") == "aac")
+    ok, validation_reason = validate_export(f, st.get("export_frames"), pr)
+    out["validation"] = validation_reason
     gb = os.path.getsize(f) / 1e9 if os.path.exists(f) else 0
     # 2026-10-19: scoreboard pictures off again, live scoreboard back on (the timeline as before)
     try:

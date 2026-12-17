@@ -60,6 +60,8 @@ Re-run `team-setup.py` whenever they change team details, colours, the playlist 
 
 ## Triggers
 - "start the volleyball workflow" -> single match (2+ match files today, or they say tournament -> tournament).
+- iPhone footage: plug the phone in over USB-C (unlocked) or upload the clips to the Drive folder `iPhone match clips`; the pre-flight
+  brings them in by itself (lossless remux, no conversion) and uses them as filmed.
 - "upload the volleyball video" -> Upload. Flags from what they say: event -> `--event "<event>"`; none and not a scrimmage ->
   `--ask-event`. "with TAVO" -> `--tavo`. Two sets scored as best of 3 -> `--two-sets`. Time ran out in the last set and they say their
   team won -> `--winner 1`. Someone else scored on their own phone -> `--other-scorer`. Opponent age only via `--age 15U` when the name
@@ -67,9 +69,9 @@ Re-run `team-setup.py` whenever they change team details, colours, the playlist 
 
 ## Rules on every run
 - Every run starts with a pre-flight line (`PREFLIGHT OK` / `PREFLIGHT MISSING: ...`, also `preflight.txt`): tell them the whole list at once.
-- WATCHDOG: `send_later` checks every 10 min for the whole run (copy, setup, finish, exports, uploads) until `RUN DONE` /
-  `TOURNAMENT EXPORTS DONE`. Each wake: `tail -2 <run-match|tournament>-status.txt; tail -1 resolve-watch.txt`. A STOPPED line or Resolve
-  GONE/FROZEN -> message them that minute. `RESOLVE CRASHED during ...` -> ask them to reopen Resolve from the Start menu (no project); the
+- WATCHDOG: right after launch `send_later`; each wake runs only `python3 workflow-status.py` (one line). `OK: ... next check in N min`
+  -> `send_later` N min (10 until the first export starts, then 30), nothing else. `ACT: ...` -> do it (message them if it needs them).
+  `DONE: ...` -> final message. `RESOLVE CRASHED during ...` -> ask them to reopen Resolve from the Start menu (no project); the
   run waits 30 min and carries on by itself (`recovered: ...`).
 - A STOPPED line names the cause and ends with `rerun: <command>` - use that command. `--resume` skips copied clips and makes missing items.
 - Approval: as soon as the status says READY FOR APPROVAL, send the review sheet (read the small one yourself and check every row),

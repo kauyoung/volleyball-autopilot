@@ -83,13 +83,42 @@ def audio_streams(f):
     return len([l for l in r.stdout.split() if l.strip()])
 
 
-def make(folder, fade_end=None, fade_start=0.0):
+def _prep_dir(folder):
+    return os.path.join(folder, "_workflow", "audio-prep")
+
+
+def _prep_key(clips, joined):
+    import hashlib
+    h = hashlib.sha1(joined.encode())
+    for f in clips:
+        h.update(f"{os.path.basename(f)}|{os.path.getsize(f)}|{int(os.path.getmtime(f))}".encode())
+    return h.hexdigest()
+
+
+def _prep_wait(pd, key, max_s=600):
+    """a head-start prepare still running for this match -> wait for it (never read the audio twice)"""
+    import time as _t
+    flag = os.path.join(pd, "working.txt")
+    t0 = _t.time()
+    while os.path.exists(flag) and _t.time() - os.path.getmtime(flag) < 1200 and _t.time() - t0 < max_s:
+        _t.sleep(5)
+    try:
+        if open(os.path.join(pd, "key.txt")).read() == key:
+            import json
+            return os.path.join(pd, "joined.wav"), json.load(open(os.path.join(pd, "measure.json")))
+    except Exception:
+        pass
+    return None, None
+
+
+def make(folder, fade_end=None, fade_start=0.0, prepare_only=False):
     """fade_start (seconds): where the exported video starts (front trim, 2026-10-01) —
     the 1 s fade-in begins there."""
     """fade_end (seconds, optional): where the exported video ends (bookends trim a long
     tail after the summary) — the 3 s fade-out ends there instead of at the end of the
     footage, and it's silent after that."""
-    log("fix-audio make: " + folder + (f" (fade out ending at {fade_end:.2f} s)" if fade_end else ""), "w")
+    log(("fix-audio prepare (head start): " if prepare_only else "fix-audio make: ") + folder
+        + (f" (fade out ending at {fade_end:.2f} s)" if fade_end else ""), "a" if prepare_only else "w")
     clips = camera_clips(folder)
     if not clips:
         log("ERROR: no DJI_ files in " + folder)
@@ -132,6 +161,46 @@ def make(folder, fade_end=None, fade_start=0.0):
     # temporary 32-bit float WAV (lossless copy of the decoded audio, ~2 GB for 90 min) and both
     # loudness passes read that instead of re-reading ~50 GB of video twice. Same result.
     import shutil, tempfile, time as _t
+    # 2026-11-23 (speed review #2): the read + loudness measurement don't depend on the fades, so run-tournament
+    # starts them right after each match's card copy ("prepare"); make reuses them -> only pass 2 at setup.
+    pd, key = _prep_dir(folder), _prep_key(clips, joined)
+    if not prepare_only:
+        jw0, m0 = _prep_wait(pd, key)
+        if jw0:
+            log("camera audio + loudness measured earlier (head start) - reused")
+            try:
+                return _make_rest(folder, fade_end, fade_start, ["-i", jw0], "[0:a]anull", total, measured=m0)
+            finally:
+                shutil.rmtree(pd, ignore_errors=True)
+    else:
+        os.makedirs(pd, exist_ok=True)
+        flag = os.path.join(pd, "working.txt")
+        open(flag, "w").write(str(os.getpid()))
+        try:
+            for f_ in ("key.txt", "measure.json"):
+                if os.path.exists(os.path.join(pd, f_)):
+                    os.remove(os.path.join(pd, f_))
+            t0 = _t.time()
+            jw = os.path.join(pd, "joined.wav")
+            r0 = subprocess.run(["ffmpeg", "-y", "-v", "error", "-nostats"] + ins + ["-filter_complex", joined + "[j]",
+                                 "-map", "[j]", "-c:a", "pcm_f32le", "-rf64", "auto", jw], capture_output=True, text=True)
+            if r0.returncode != 0:
+                log("prepare: reading the camera audio failed - setup will do it the normal way")
+                return 1
+            m = _measure(["-i", jw], "[0:a]anull")
+            if not m:
+                log("prepare: measurement failed - setup will do it the normal way")
+                return 1
+            import json
+            json.dump(m, open(os.path.join(pd, "measure.json"), "w"))
+            open(os.path.join(pd, "key.txt"), "w").write(key)
+            log(f"prepare: audio read + measured in {_t.time() - t0:.0f} s ({m['input_i']} LUFS) - ready for setup")
+            return 0
+        finally:
+            try:
+                os.remove(flag)
+            except OSError:
+                pass
     need = total * FPS_DEN / FPS_NUM * 48000 * 2 * 4 * 1.3
     tmpdir = tempfile.gettempdir()
     if shutil.disk_usage(tmpdir).free < need + 5e9:
@@ -154,19 +223,26 @@ def make(folder, fade_end=None, fade_start=0.0):
             pass
 
 
-def _make_rest(folder, fade_end, fade_start, ins, joined, total):
-    # Two passes (2026-09-27): one-pass loudnorm undershot (-16.6 instead of -14
-    # on the Northside audio). Pass 1 measures the whole match, pass 2 uses
-    # those measurements so it lands on target.
+def _measure(ins, joined):
     TARGET = "I=-14:TP=-1.5:LRA=11"
     r1 = subprocess.run(["ffmpeg", "-y", "-v", "info", "-nostats"] + ins +
                         ["-filter_complex", joined + f",loudnorm={TARGET}:print_format=json[m]",
                          "-map", "[m]", "-f", "null", "-"], capture_output=True, text=True)
     import json
     try:
-        m = json.loads(r1.stderr[r1.stderr.rfind("{"):r1.stderr.rfind("}") + 1])
+        return json.loads(r1.stderr[r1.stderr.rfind("{"):r1.stderr.rfind("}") + 1])
     except Exception:
         log("ERROR: loudness measurement failed\n" + r1.stderr[-800:])
+        return None
+
+
+def _make_rest(folder, fade_end, fade_start, ins, joined, total, measured=None):
+    # Two passes (2026-09-27): one-pass loudnorm undershot (-16.6 instead of -14
+    # on the Northside audio). Pass 1 measures the whole match, pass 2 uses
+    # those measurements so it lands on target.
+    TARGET = "I=-14:TP=-1.5:LRA=11"
+    m = measured or _measure(ins, joined)
+    if not m:
         return 1
     log(f"Measured: {m['input_i']} LUFS, true peak {m['input_tp']} dBTP, LRA {m['input_lra']}")
     second = (f"loudnorm={TARGET}:measured_I={m['input_i']}:measured_TP={m['input_tp']}"
@@ -314,6 +390,8 @@ def swap(resolve):
 if __name__ == "resolve_swap":
     swap(resolve)  # noqa: F821  (provided by the exec() caller)
 elif __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "prepare":       # 2026-11-23: head start, right after the card copy
+        sys.exit(make(sys.argv[2], prepare_only=True))
     if len(sys.argv) >= 3 and sys.argv[1] == "make":
         sys.exit(make(sys.argv[2], float(sys.argv[3]) if len(sys.argv) >= 4 else None,
                       float(sys.argv[4]) if len(sys.argv) >= 5 else 0.0))

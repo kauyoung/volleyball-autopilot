@@ -22,6 +22,8 @@ so a re-run gives the same answer. Prints "CAMERA TIME: ..." lines; "CAMERA TIME
 when the camera ran straight through (nothing changed then).
 """
 import datetime, glob, json, os, re, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import iphone_ingest   # 2026-12-17: iPhone clips (remuxed to 59.94, no re-encode) carry a real-time -> video-time table
 
 W = r"C:\Users\YOURNAME\scoreboard-pipeline"
 PY = r"C:\Python314\python.exe"
@@ -64,7 +66,11 @@ def clip_list(folder):
             tc = tc_seconds(q.stdout.strip())
         except Exception:
             tc = None
-        out.append({"file": f, "cam": c, "dur": float(r.stdout.strip()), "tc": tc})
+        # 2026-12-17 (iPhone, no re-encode): "dur" = real (clock) length, "tdur" = length on the 59.94 timeline.
+        # Same for DJI clips; an iPhone clip runs ~0.05 % longer on the timeline than in real life.
+        sc = iphone_ingest.sidecar(f)
+        d = float(sc["real_s"]) if sc else float(r.stdout.strip())
+        out.append({"file": f, "cam": c, "dur": d, "tdur": float(sc["video_s"]) if sc else d, "tc": tc, "sc": sc})
     # 2026-11-02: clips after the first are placed by the camera's frame-accurate timecode (the file-name
     # time is cut to whole seconds, which put restarts up to ~2 s off); file names only if a clip has no timecode
     TCJ.clear()
@@ -261,7 +267,7 @@ def main(folder, dry=False):
             for q in clips[1:]:
                 q["clock0"] = c["clock"] + (q["cam"] - c["cam"])
         c["tl"] = tl
-        tl += c["dur"]
+        tl += c["tdur"]
     end_tl = tl
     joins = []                                       # real stops: (clip index, gap s)
     for k in range(1, len(clips)):
@@ -277,7 +283,7 @@ def main(folder, dry=False):
             if w < c["clock"]:
                 return (c["tl"] + 0.35, True) if k else (0.0, True)
             if w < c["clock"] + c["dur"]:
-                return (c["tl"] + (w - c["clock"]), False)
+                return (c["tl"] + iphone_ingest.to_video_s(c["sc"], w - c["clock"]), False)
         return (end_tl - 0.05, True)
 
     new_ev, set_at = [], []
@@ -315,6 +321,10 @@ def main(folder, dry=False):
         """a time-out was running when the camera stopped: its tap is before the restart, no point was
         scored between the tap and the restart, and its "over" tap (if any) is after the stop began"""
         for tw, ew in to_clock:
+            # 2026-12-12 (an away tournament, Coastal): points scored while the camera was off -> not a time-out stop,
+            # even if the camera came back during a later time-out (needs the TECHNICAL DIFFICULTY wipe)
+            if any(c0 < w < c1 for w in real_w):
+                continue
             if tw <= c1 and not any(tw < w < c1 for w in real_w) and (ew is None or ew >= c0) and c0 - tw < 180:
                 return True
         return False
@@ -335,7 +345,7 @@ def main(folder, dry=False):
             note = f"{mmss} OF SET {sb} NOT RECORDED"
             gaps.append({"clip": k, "wipe": f"camera-{k}", "note": note, "gap_s": round(g, 1)})
             lines.append(f"CAMERA TIME: camera stopped in set {sb}: {mmss} not recorded ({hm(c0)}-{hm(c1)}) - CAMERA TECHNICAL DIFFICULTY wipe")
-            if not dry:
+            if not dry and not os.environ.get("CT_NO_WIPES"):   # 2026-11-23: prewarm.py needs the timings only
                 r = subprocess.run([PY, "-W", "ignore", os.path.join(W, "make-camera-wipe.py"), f"camera-{k}",
                                     "CAMERA TECHNICAL DIFFICULTY", note], cwd=W, capture_output=True, text=True,
                                    timeout=600, creationflags=NW)

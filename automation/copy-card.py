@@ -86,6 +86,15 @@ def log(msg, mode="a"):
     print(msg, flush=True)
 
 
+IPHONE_CARD = r"E:\iPhone card\DCIM"     # 2026-12-17: iPhone clips after iphone_ingest.py (lossless remux), a "virtual card"
+
+
+def _newest(dcim):
+    ts = [m.group(1) for f in glob.glob(os.path.join(dcim, "**", "DJI_*.MP4"), recursive=True)
+          for m in [re.match(r"DJI_(\d{14})", os.path.basename(f))] if m]
+    return max(ts) if ts else ""
+
+
 def find_sources():
     found = []
     for L in string.ascii_uppercase:
@@ -94,6 +103,12 @@ def find_sources():
         dcim = f"{L}:\\DCIM"
         if os.path.isdir(dcim) and glob.glob(os.path.join(dcim, "**", "DJI_*.MP4"), recursive=True):
             found.append(dcim)
+    # 2026-12-17 (the owner films on the iPhone now): the iPhone "card" counts too. Only one source is returned when
+    # it and a single SD card are both there: the one with the newest recording (an old SD card left in the PC
+    # must not win over today's iPhone clips, nor the other way round). Two real SD cards = error as before.
+    if _newest(IPHONE_CARD) and len(found) <= 1:
+        if not found or _newest(IPHONE_CARD) > _newest(found[0]):
+            found = [IPHONE_CARD]
     return found
 
 
@@ -104,6 +119,37 @@ def duration(path):
         return float(r.stdout.strip())
     except Exception:
         return 0.0
+
+
+def frames_sidecar(clip):
+    """2026-12-05 (Riverside Rapids setup crash): make-bookends.py 'plan' ffprobes every clip's frame count during setup -
+    with the card copy writing to E: at the same time that took over 90 s. The copier writes the count beside each
+    clip ("<clip>.frames": {"size", "mtime", "nb_frames"}) right after the copy, while the file is still in the disk
+    cache. make-bookends uses it when size + modified time still match, else ffprobes as before. Never fatal."""
+    try:
+        st = os.stat(clip)
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames",
+                            "-of", "json", clip], capture_output=True, text=True, timeout=120)
+        n = int(json.loads(r.stdout)["streams"][0]["nb_frames"])
+        tmp = clip + ".frames.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"size": st.st_size, "mtime": int(st.st_mtime), "nb_frames": n}, f)
+        os.replace(tmp, clip + ".frames")
+        return n
+    except Exception as e:
+        log(f"  {os.path.basename(clip)}: frame count not saved ({type(e).__name__}) - setup will measure it")
+        return None
+
+
+def sidecars(f, out):
+    """2026-12-17: iPhone clips carry <clip>.iphone (timing table)"""
+    for ext in (".iphone",):
+        s_, d_ = f + ext, out + ext
+        if os.path.exists(s_) and not os.path.exists(d_):
+            try:
+                os.link(s_, d_)                       # same drive: no copy
+            except OSError:
+                shutil.copy2(s_, d_)
 
 
 def card_clips(src):
@@ -136,7 +182,16 @@ def describe(g):
 
 
 def naive(iso):
-    return dt.datetime.fromisoformat(iso).replace(tzinfo=None)   # camera names are local time too
+    """clock time as PC local time (camera / iPhone clip names are PC local time). 2026-12-17 (an away tournament lesson): the
+    scorekeeper writes its own time zone (-08:00 away from home) - dropping it put every match 3 h away from its clips
+    when travelling. At home this is the same as before."""
+    d = dt.datetime.fromisoformat(iso)
+    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+
+
+def wall(iso):
+    """the scorekeeper's own wall-clock time (folder names / labels: "1100 vs ..." = 11:00 where the match was)"""
+    return dt.datetime.fromisoformat(iso).replace(tzinfo=None)
 
 
 def sha1_of(path):
@@ -203,7 +258,7 @@ def main():
         # start time in the folder name (2026-09-28): the same opponent twice in
         # one day (pool + playoff) must not share a folder
         if match.get("startedAt"):
-            name = naive(match["startedAt"]).strftime("%H%M") + " " + name
+            name = wall(match["startedAt"]).strftime("%H%M") + " " + name
         recs = [(naive(r["start"]), naive(r["end"]) if r.get("end") else None) for r in match.get("recordings") or []]
         if recs:
             tol = dt.timedelta(minutes=CLOCK_TOL_MIN)
@@ -273,11 +328,24 @@ def main():
                   "copy-sources.txt"), "w", encoding="utf-8"))
     except Exception:
         pass
-    if free < total * 1.05:
+    # 2026-12-05 (Codex review): clips already copied (same name + size in this match folder) need no space
+    need = sum(os.path.getsize(f) for f in files
+               if os.path.splitdrive(os.path.abspath(f))[0].lower() != os.path.splitdrive(os.path.abspath(dest))[0].lower()
+               and not (os.path.exists(os.path.join(dest, os.path.basename(f)))
+                       and os.path.getsize(os.path.join(dest, os.path.basename(f))) == os.path.getsize(f)))
+    if free < need * 1.05:
         log("*** COPY FAILED: not enough free space on the destination drive")
         return 1
     if a.match:
-        shutil.copy2(a.match, os.path.join(dest, os.path.basename(a.match)))
+        # 2026-12-05 (Riverside Rapids false FLAG): a --resume re-ran copy-card and copied the Drive original over the match
+        # folder's .json AFTER camera-time.py had written the placed timing into it (offsetApplied, clockConfirmed,
+        # tcJumped) - the sync check then judged against "applied 0.0". Once camera-time has processed the folder copy
+        # (its untouched "<name>.original.txt" exists) that copy is the working file: never overwrite it.
+        mdst = os.path.join(dest, os.path.basename(a.match))
+        if os.path.exists(mdst[:-5] + ".original.txt"):
+            log("match file already set up in the match folder - kept (not overwritten by the Drive copy)")
+        else:
+            shutil.copy2(a.match, mdst)
 
     done, t0, verified = 0, time.time(), 0
     for f in files:
@@ -291,11 +359,23 @@ def main():
             if os.path.getsize(out) == size:
                 how = "verified (.sha1)" if os.path.exists(out + ".sha1") else "same size (older copy without .sha1)"
                 log(f"  {fname}: already copied, {how} — skipped")
+                if not os.path.exists(out + ".frames"):
+                    frames_sidecar(out)
+                sidecars(f, out)
                 done += size; verified += 1
                 continue
             log(f"*** COPY FAILED: {fname} is already in {dest} but a different size than on the card "
                 f"({os.path.getsize(out) / 1e9:.2f} vs {size / 1e9:.2f} GB) — left alone; ask the owner")
             return 1
+        sidecars(f, out)                              # 2026-12-17: iPhone timing table + sound travel with the clip
+        if os.path.splitdrive(os.path.abspath(f))[0].lower() == os.path.splitdrive(os.path.abspath(out))[0].lower():
+            # 2026-12-17: iPhone "card" is on E: already - a hard link is the same file, instantly, no extra space
+            os.link(f, out)
+            open(out + ".sha1", "w").write("hard link to " + f)
+            frames_sidecar(out)
+            done += size; verified += 1
+            log(f"  {fname}: {size / 1e9:.2f} GB linked from the iPhone card (same drive, no copy needed)")
+            continue
         part = out + ".part"
         h = hashlib.sha1()
         with open(f, "rb") as fi, open(part, "wb") as fo:
@@ -313,6 +393,7 @@ def main():
         os.replace(part, out)
         shutil.copystat(f, out)
         open(out + ".sha1", "w").write(src_hash)
+        frames_sidecar(out)
         verified += 1
         el = time.time() - t0
         log(f"  {fname}: {size / 1e9:.2f} GB copied + verified  ({done / total * 100:.0f}% · {done / 1e6 / max(el, 0.1):.0f} MB/s)")

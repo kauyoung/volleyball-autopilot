@@ -39,7 +39,7 @@ Several matches from one day (different gyms) in ONE run, around the normal sing
 
 Files: tournament-status.txt (one line per step; last line = state), tournament-summary.txt (one line
 per match: project, file, finish time, thumbnail, text, picture + FLAG lines), tournament-result.json,
-tournament-log.txt (copy logs). Uploads stay with Claude (one at a time, after each "EXPORT OK").
+tournament-log.txt (copy logs). The background upload pump sends checked exports one at a time.
 Single-match days don't use this file at all.
 """
 import argparse, datetime as dt, glob, importlib.util, json, os, re, shutil, subprocess, sys, threading, time, traceback
@@ -53,8 +53,6 @@ TSUMMARY = W + r"\tournament-summary.txt"
 TRESULT = W + r"\tournament-result.json"
 TLOG = W + r"\tournament-log.txt"
 PENDING = W + r"\event-pending.txt"
-PIC_PENDING = W + r"\picture-pending.txt"
-PIC_ASKED = W + r"\picture-asked.txt"
 ROOT = r"E:\Volleyball Matches"
 YT_GB_H, TAVO_GB_H = 29.0, 13.5         # same as prepare-match.py (2026-10-26: 60M preset, 4K H.265 TAVO)
 COPY_S_PER_GB = 7.5      # 2026-11-09: Nov 8 copied 70.5 GB in 8 min 28 s, verified (138 MB/s, SanDisk Extreme); was 12.5
@@ -65,8 +63,6 @@ R = {"matches": []}
 MS = R["matches"]
 sys.path.insert(0, W)
 import offset_tools as ot                      # 2026-10-14: camera-start offset (see --offset)
-OFF_PENDING = W + r"\offset-pending.txt"
-OFF_ASKED = W + r"\offset-asked.txt"
 T_OFF_SUGGEST = W + r"\tournament-offset-suggestion.txt"
 
 
@@ -75,6 +71,131 @@ _IO_LOCK = threading.RLock()                   # 2026-11-22: the upload-pump thr
 
 class Stop(Exception):
     pass
+
+
+ONE = {"on": False, "args": None}     # 2026-11-22 (FIXES-TODO #25-29): --one-shot = no approval, no questions, restarts itself
+UPLOG = W + r"\uploaded-log.txt"      # yt-upload.py writes every finished upload here (a restart never uploads twice)
+RESTART_MAX = 2
+
+
+HOLD_SINCE_FILE = W + r"\tournament-hold-since.txt"
+
+
+def hold_since(a):
+    """2026-12-05 (Codex review): upload-hold.txt counts from the start of THIS tournament run - a self-restart or a
+    manual --resume must not silently drop a hold the owner wrote before it. A fresh (non-resume) start writes its start
+    time to tournament-hold-since.txt; every --resume reads it back."""
+    if not a.resume:
+        if not getattr(a, "dry_run", False):         # a dry run must not move the origin of a run in progress
+            try:
+                open(HOLD_SINCE_FILE, "w", encoding="utf-8").write(f"{T_START:.0f}\n")
+            except OSError:
+                pass
+        return T_START
+    try:
+        t_ = float(open(HOLD_SINCE_FILE, encoding="utf-8").read().split()[0])
+        if t_ <= T_START:
+            return t_
+    except (OSError, ValueError, IndexError):
+        pass
+    return T_START - 24 * 3600                       # origin unknown: keep any hold from the last day (fail closed)
+
+
+def ready_word():
+    return "TOURNAMENT KIT READY (FYI - one-shot, uploads go by themselves)" if ONE["on"] else "TOURNAMENT READY FOR APPROVAL"
+
+
+def up_done(m):
+    """2026-12-05: this match is out of the way for the upload order (uploaded, or a test run that never uploads)"""
+    u = str(m.get("upload") or "")
+    return u.startswith("http") or u.startswith("test")
+
+
+def receipt(path):
+    """2026-12-05 (Codex review): ("found", url) / ("absent", None) / ("unknown", None) - one read of the upload
+    receipt log. "unknown" (log there but unreadable) must block an upload: it may already be on YouTube."""
+    try:
+        url = _receipt_url(path)
+        return ("found", url) if url else ("absent", None)
+    except FileNotFoundError:
+        return "absent", None
+    except OSError:
+        return "unknown", None
+
+
+def uploaded_url(path):
+    try:
+        return _receipt_url(path)
+    except OSError:
+        return None
+
+
+def _receipt_url(path):
+    """Identify an export by its full path; pool/playoff files can have the same basename. Raises OSError if the
+    receipt log can't be read (FileNotFoundError = no upload yet)."""
+    target = os.path.normcase(os.path.abspath(path or ""))
+    name = os.path.basename(path or "").lower()
+    with open(UPLOG, encoding="utf-8") as f:
+        rows = [line.rstrip("\n").split("\t") for line in f]
+    for x in reversed(rows):
+        if len(x) >= 4 and os.path.normcase(os.path.abspath(x[3])) == target:
+            return x[2]
+    # Old records contain only a basename. Use them only when that name identifies one match.
+    same_name = [m for m in MS if os.path.basename(m.get("export_file") or "").lower() == name]
+    if len(same_name) <= 1:
+        for x in reversed(rows):
+            if len(x) == 3 and x[1].lower() == name:
+                return x[2]
+    return None
+
+
+
+def one_shot_restart(reason):
+    """one-shot: a stop is retried by the run itself - Resolve started again if it's gone (never force-closed), then the
+    same run with --folders (copied matches) --resume. Waits for the child, so the caller (zz-test / Claude) sees the end."""
+    a = ONE["args"]
+    if not ONE["on"] or a is None or a.restart_n >= RESTART_MAX or reason.startswith("pre-flight") or "--test only" in reason \
+            or "--winner:" in reason:
+        return
+    PUMP_STOP.set()
+    p_ = UPCUR.get("proc")
+    t0 = time.time()
+    while p_ is not None and p_.poll() is None and time.time() - t0 < 45 * 60:   # never cut an upload short
+        time.sleep(10)
+    try:
+        import preflight as _pf
+        if not _pf.resolve_info()[0] or not _pf.scripting_ok():
+            _pf.start_resolve(st)
+    except Exception as e:
+        tlog("restart: start_resolve error " + repr(e)[:200])
+    args, skip = [], False
+    for x in sys.argv[1:]:
+        if skip:
+            if x.startswith("--"):
+                skip = False
+            else:
+                continue
+        if x in ("--folders", "--restart-n"):
+            skip = True; continue
+        if x == "--resume":
+            continue
+        args.append(x)
+    done = [m["folder"] for m in MS if m.get("folder")]
+    if done and len(done) == len(MS):
+        args = args + ["--folders", *done]
+    elif R.get("date") and "--date" not in args:
+        args += ["--date", R["date"]]
+    args += ["--resume", "--restart-n", str(a.restart_n + 1)]
+    try:
+        with open(TSTATUS, encoding="utf-8") as f, open(W + r"\tournament-status-history.txt", "a", encoding="utf-8") as h:
+            h.write(f.read() + "\n")
+    except OSError:
+        pass
+    st(f"ONE-SHOT RESTART {a.restart_n + 1} of {RESTART_MAX} in 30 s (status so far kept in tournament-status-history.txt)")
+    time.sleep(30)
+    rc = subprocess.run([PY, W + r"\run-tournament.py"] + args, cwd=W, env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                        creationflags=NOWIN).returncode
+    os._exit(rc)
 
 
 def mod(name, file):
@@ -115,9 +236,16 @@ def iso(t):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t)) + z[:3] + ":" + z[3:]
 
 
+def bright_of(m):
+    try:
+        return json.load(open(os.path.join(m.get("folder") or "", "_workflow", "auto-bright.json"), encoding="utf-8"))
+    except Exception:
+        return None
+
+
 def write_summary(extra=()):
     L = [time.strftime("written %Y-%m-%d %H:%M")] + list(extra)   # 2026-11-09 (review finding 18)
-    L.append(f"tournament: {R.get('date')} — {len(MS)} matches — event: {R.get('event') or ('per match' if any(m.get('event_full') for m in MS) else 'none')} — "
+    L.append(f"tournament: {R.get('date')} — {len(MS)} matches — event: {R.get('event') or ('per match' if any(m.get('event_full') or m.get('event_web') for m in MS) else 'none')} — "
              f"TAVO: {R.get('tavo_list') or 'off'}")
     for m in MS:
         L.append(f"match {m['n']}: {m.get('hhmm', '')} vs {m.get('team2')} | project '{m.get('project')}' | "
@@ -129,6 +257,9 @@ def write_summary(extra=()):
             L.append(f"  match {m['n']} FLAG: {fl}")
         if m.get("offset_note"):
             L.append(f"  match {m['n']} OFFSET: {m['offset_note']}")
+        ab = bright_of(m)                                  # 2026-11-22: automatic brightness, one line per match
+        if ab:
+            L.append(f"  match {m['n']} {ab.get('line', '')}")
     if R.get("kit"):
         L.append("approval kit: " + " | ".join(R["kit"]))
     if R.get("claude_sheet"):
@@ -139,18 +270,9 @@ def write_summary(extra=()):
 
 
 def start_archive(say):
-    """2026-11-22 (FIXES-TODO #11): copy the match folders to the external drive (J:) right after the last export,
-    instead of by hand. Only when J:\\Volleyball Matches is there; archive-matches.py copies + verifies, never deletes.
-    Claude tells the owner "safe to format the card" only when archive-log.txt ends ARCHIVE OK."""
-    try:
-        if not os.path.isdir(r"J:\Volleyball Matches"):
-            say("archive not started - external drive J: not plugged in (run archive-matches.py later)")
-            return
-        subprocess.Popen([PY, W + r"\archive-matches.py", "J:"], cwd=W, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000008 | 0x08000000)
-        say("archive to J: started in the background (archive-log.txt; ARCHIVE OK = safe to format the card)")
-    except Exception as e:
-        say(f"archive NOT started: {e!r:.200}")
+    """2026-11-22 (FIXES-TODO #11): the copy to J: after the last export - shared code in auto_upload.py"""
+    import auto_upload as _au
+    _au.start_archive(say, PY, W)
 
 
 def rerun_hint():
@@ -189,6 +311,10 @@ def tstop(reason):
         write_summary(["TOURNAMENT STOPPED: " + reason])
     except Exception:
         pass
+    if ONE["on"] and ONE["args"] is not None and ONE["args"].restart_n < RESTART_MAX and not reason.startswith("pre-flight") \
+            and "--test only" not in reason and "--winner:" not in reason:
+        st("ONE-SHOT: stopped (" + reason[:240] + ") - restarting by itself")
+        one_shot_restart(reason)
     st("TOURNAMENT STOPPED: " + reason)
     try:                                             # 2026-11-22 (#1): sound + PC pop-up + phone push
         os.environ.pop("VB_ALERT_PARENT", None)
@@ -207,12 +333,21 @@ def duration(path):
         return 0.0
 
 
-def naive(s):
-    return dt.datetime.fromisoformat(s).replace(tzinfo=None)
+def naive(iso):
+    """clock time as PC local time (camera / iPhone clip names are PC local time). 2026-12-17 (an away tournament lesson): the
+    scorekeeper writes its own time zone (-08:00 away from home) - dropping it put every match 3 h away from its clips
+    when travelling. At home this is the same as before."""
+    d = dt.datetime.fromisoformat(iso)
+    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+
+
+def wall(iso):
+    """the scorekeeper's own wall-clock time (folder names / labels: "1100 vs ..." = 11:00 where the match was)"""
+    return dt.datetime.fromisoformat(iso).replace(tzinfo=None)
 
 
 def label(mj):
-    hhmm = naive(mj["startedAt"]).strftime("%H:%M") if mj.get("startedAt") else ""
+    hhmm = wall(mj["startedAt"]).strftime("%H:%M") if mj.get("startedAt") else ""
     return hhmm, mj.get("team2", "Opponent")
 
 
@@ -247,10 +382,53 @@ def matches_from_card(a):
         tstop("no camera card found (no drive with DCIM\\...\\DJI_*.MP4) — is the card plugged in?")
     if len(srcs) > 1:
         tstop("more than one camera card plugged in: " + ", ".join(srcs))
-    clips = [c for c in cc.card_clips(srcs[0]) if c[0].strftime("%Y-%m-%d") == date]
+    # 2026-12-17: clip names are PC local time - a late match while travelling (e.g. 9:30 PM three time zones west) is on the next
+    # day in Toronto time, so take the PC-local dates of the day's recordings too
+    dates = {date} | {naive(r["start"]).strftime("%Y-%m-%d") for _, mj_ in day for r in (mj_.get("recordings") or [])}
+    clips = [c for c in cc.card_clips(srcs[0]) if c[0].strftime("%Y-%m-%d") in dates]
+    # 2026-12-17 (iPhone): clips may still be on their way (Google Drive upload from a hotel, phone not plugged in yet).
+    # One-shot waits for every match's first recording instead of stopping, bringing new clips in every 2 min (max 8 h).
+    if ONE["on"] and srcs[0] == cc.IPHONE_CARD:
+        def _missing(cl):
+            out = []
+            for n_, (_, mj_) in enumerate(day, 1):
+                rs = mj_.get("recordings") or []
+                if rs and not any(abs((c[0] - naive(rs[0]["start"])).total_seconds()) <= 300 for c in cl):
+                    out.append(n_)
+            return out
+        miss, t_w, said = _missing(clips), time.time(), None
+        while miss and time.time() - t_w < 8 * 3600:
+            if said != miss:
+                said = miss
+                st("WAITING for the iPhone clips of match " + ", ".join(map(str, miss))
+                   + " (plug the iPhone in, or upload to My Drive\\iPhone match clips) - checking every 2 min")
+            time.sleep(120)
+            try:
+                sys.path.insert(0, W)
+                import iphone_ingest as _ii
+                m_ = _ii.run(use_usb=True, since_days=3, say=st)
+                if m_:
+                    st(m_)
+            except Exception as e:
+                st(f"iPhone check failed ({e!r:.100})")
+            clips = [c for c in cc.card_clips(srcs[0]) if c[0].strftime("%Y-%m-%d") in dates]
+            miss = _missing(clips)
+        if miss:
+            st("still no iPhone clips for match " + ", ".join(map(str, miss)) + " after 8 h - carrying on without them")
     if not clips:
         tstop(f"nothing on the card ({srcs[0]}) was recorded on {date}")
-    R.update({"date": date, "card": srcs[0], "footage_gb": sum(os.path.getsize(c[2]) for c in clips) / 1e9,
+    # 2026-12-05: count only clips not already on E: (a --resume after the copy finished stopped on a false space shortage)
+    # (an estimate: copy-card.py makes the exact per-folder check before it copies anything)
+    have = {}
+    for f in set(glob.glob(os.path.join(ROOT, date + "*", "*.MP4")) + glob.glob(os.path.join(ROOT, date + "*", "*.mp4"))):
+        try:
+            have.setdefault(os.path.basename(f).lower(), set()).add(os.path.getsize(f))
+        except OSError:
+            pass
+    todo = [c for c in clips if os.path.getsize(c[2]) not in have.get(os.path.basename(c[2]).lower(), set())]
+    if len(todo) < len(clips):
+        st(f"{len(clips) - len(todo)} of {len(clips)} card clip(s) already on E: - not counted in the space check")
+    R.update({"date": date, "card": srcs[0], "footage_gb": sum(os.path.getsize(c[2]) for c in todo) / 1e9,
               "hours": sum((c[1] - c[0]).total_seconds() for c in clips) / 3600})
     tol = dt.timedelta(minutes=5)
     for n, (j, mj) in enumerate(day, 1):
@@ -310,52 +488,6 @@ def space_check(a):
 
 
 # ---------------------------------------------------------------- picture check (one row per match)
-def picture_rows():
-    for m in MS:
-        if m.get("pic_img") or not m.get("pic_clip"):
-            continue
-        out = T + rf"\pc-{m['n']}.jpg"
-        try:
-            r = subprocess.run([PY, W + r"\make-picture-check.py", m["pic_clip"], out], cwd=W, env=UTF8,
-                               capture_output=True, text=True, timeout=180, creationflags=NOWIN)
-            if "PICTURE CHECK:" in r.stdout and os.path.exists(out):
-                m["pic_img"] = out
-            else:
-                m["pic_error"] = (r.stdout + r.stderr)[-300:]
-        except Exception as e:
-            m["pic_error"] = repr(e)
-
-
-def picture_combined():
-    from PIL import Image, ImageDraw
-    mpc = mod("mpc", "make-picture-check.py")
-    rows = [m for m in MS if m.get("pic_img")]
-    if len(rows) != len(MS):
-        return None
-    TW, TH, HB, TOP = 640, 360, 54, 60
-    sheet = Image.new("RGB", (TW * 4, TOP + len(rows) * (HB + TH)), (2, 3, 3))
-    d = ImageDraw.Draw(sheet)
-    d.text((16, 14), "Reply one choice per match, e.g.  1:3, 2:4 bottom   — or —   all 3",
-           fill="white", font=mpc.font(28))
-    for k, m in enumerate(rows):
-        y = TOP + k * (HB + TH)
-        d.rectangle([0, y, TW * 4, y + HB - 4], fill=(30, 30, 30))
-        d.text((16, y + 10), f"MATCH {m['n']}   {m.get('hhmm', '')}  vs {m['team2']}",
-               fill=(112, 213, 73), font=mpc.font(30))
-        im = Image.open(m["pic_img"]).convert("RGB")
-        for q in range(4):                                 # 2x2 -> 4 across
-            tile = im.crop(((q % 2) * TW, (q // 2) * TH, (q % 2) * TW + TW, (q // 2) * TH + TH))
-            sheet.paste(tile, (q * TW, y + HB))
-        for q in range(1, 4):
-            d.line([(q * TW, y + HB), (q * TW, y + HB + TH)], fill=(2, 3, 3), width=4)
-    sheet = sheet.resize((1920, round(sheet.height * 1920 / sheet.width)), Image.LANCZOS)
-    out = T + r"\picture-check.jpg"
-    sheet.save(out, quality=82)
-    R["picture_check"] = out
-    st("PICTURE CHECK READY: " + out)
-    return out
-
-
 def announce_offsets(a):
     """2026-10-14: before the copy (so it goes out with the picture check) — per match, the measured
     camera-vs-START gap and the suggested --offset. Nothing is applied here."""
@@ -385,7 +517,7 @@ def announce_offsets(a):
 
 
 def resolve_offsets(a):
-    """After the copy: decide each match's offset (--offset, or the owner's answer). m['offset'] -> run-match --offset."""
+    """After the copy: each match's --offset, if given. m['offset'] -> run-match --offset."""
     n = len(MS)
     ex_txt = parse_multi(a.offset, n) if a.offset else [None] * n
     explicit = []
@@ -397,31 +529,13 @@ def resolve_offsets(a):
         if v is None and note != "no":
             tstop(f"--offset not understood: {a.offset!r} (use 5, or 1:5,3:2)")
         explicit.append(0.0 if v is None else v)
-    sug = {int(k): v for k, v in (R.get("offset_suggestions") or {}).items()}
-    answers = [None] * n
-    if sug and (fresh(OFF_ASKED) or fresh(OFF_PENDING)):
-        txt = None
-        for i in range(41):
-            if fresh(OFF_PENDING):
-                txt = open(OFF_PENDING, encoding="utf-8").read()
-                break
-            if i == 0:
-                st("waiting for the offset answer (offset-pending.txt) …")
-            if i < 40:
-                time.sleep(15)
-        answers = parse_multi(txt, n)
-        R["offset_answer"] = txt
-        st("offset answer: " + (txt.strip() if txt else "none in 10 min — nothing applied"))
-    for m, ex, ans in zip(MS, explicit, answers):
-        sg = sug.get(m["n"])
+    # 2026-11-22 (audit A2): the offset question (offset-asked/-pending.txt, last used 2026-10-25) was removed -
+    # camera-time places the scores by the camera clock; --offset stays for re-applies
+    for m, ex in zip(MS, explicit):
         if a.resume and m.get("folder") and os.path.exists(os.path.join(m["folder"], "_workflow", "prepare-state.json")):
             continue                                       # already set up: the scores are placed, leave them
         if ex is not None:
             m["offset"], m["offset_note"] = ex, f"{ot.fmt(ex)} s (--offset)"
-        elif sg and ans is not None:
-            v, note = ot.parse_answer(ans, sg)
-            if v is not None:
-                m["offset"], m["offset_note"] = v, f"{ot.fmt(v)} s ({note}; {sg['text']})"
     save()
 
 
@@ -456,6 +570,11 @@ def collect_kit(m, rm=None):
               "text": os.path.join(od, base + " - YouTube text.txt")})
     m.setdefault("flags", bj.get("flags", []))
     name = m.get("export_name") or f'{info.get("date", stt["date"])} {stt["team1"]} vs {stt["team2"]} - YouTube'
+    saved_export = stt.get("export_file")
+    if (not m.get("export_name") and saved_export
+            and os.path.normcase(os.path.dirname(os.path.abspath(saved_export))) == os.path.normcase(os.path.abspath(m["folder"]))):
+        name = os.path.splitext(os.path.basename(saved_export))[0]
+        m["export_name"] = name
     m["export_file"] = os.path.join(m["folder"], name + ".mp4")
     cuts = bj.get("cuts") or []
     m["frames"] = (bj["export_out"] - bj["export_in"] + 1) - sum(c["in_frame"] - c["out_frame"] for c in cuts)
@@ -492,6 +611,52 @@ def per_match(spec, n):
     return out
 
 
+def web_event(a):
+    """2026-11-24: no --event -> each match's event (and stage, when --stage wasn't given) from the parents' web app
+    (event_lookup.py, read only). One event for the day -> R["event"]; different ones -> per match (m["event_web"]).
+    Nothing found / no internet -> as before (no event, or the --ask-event question)."""
+    try:
+        from event_lookup import lookup
+    except Exception as e:
+        st(f"event lookup unavailable ({e!r})")
+        return
+    found, stages = {}, {}
+    for m in MS:
+        try:
+            d = json.load(open(m["json"], encoding="utf-8"))
+            f = lookup(R.get("date") or d.get("date"), d.get("team1") or "", m.get("team2") or d.get("team2") or "")
+        except Exception:
+            f = None
+        if f:
+            found[m["n"]] = f["ev"]
+            if f.get("st"):
+                stages[m["n"]] = f["st"]
+    if not found:
+        st("event: none found on the web app")
+        return
+    evs = sorted(set(found.values()), key=lambda e: -list(found.values()).count(e))
+    if len(evs) == 1:
+        R["event"] = evs[0]
+        st(f"event from the web app: {evs[0]}" + ("" if len(found) == len(MS) else f" (found for matches {', '.join(map(str, sorted(found)))}; used for all)"))
+    else:
+        for m in MS:
+            if m["n"] in found:
+                m["event_web"] = found[m["n"]]
+        st("events from the web app: " + ", ".join(f"{n}) {e}" for n, e in sorted(found.items())))
+    R["event_source"] = "web app"
+    if stages and not a.stage:                            # --stage from the owner always wins
+        a.stage = ",".join(f"{n}:{v}" for n, v in sorted(stages.items()))
+        st("stages from the web app: " + ", ".join(f"{n}) {v}" for n, v in sorted(stages.items())))
+    if R.get("event"):
+        a.ask_event = False                                   # known: nothing to ask
+    save()
+
+
+def ev_of(m):
+    """the event for this match: its own (web app, different events that day) or the day's"""
+    return m.get("event_web") or R.get("event")
+
+
 def apply_overrides(a, only=None):
     """2026-10-26 (after the MYVB tournament): per-match opponent name (into the match FOLDER's .json copy
     only, never the Drive original) and per-match stage label (event.txt = "<event> \u00b7 <stage>")."""
@@ -507,11 +672,41 @@ def apply_overrides(a, only=None):
             m["team2"] = t2s[m["n"]]
             st(f"match {m['n']}: opponent name set to {m['team2']} (folder copy only)")
         if m["n"] in stages:
-            m["event_full"] = (R["event"] + " \u00b7 " + stages[m["n"]]) if R.get("event") else stages[m["n"]]
+            m["event_full"] = (ev_of(m) + " \u00b7 " + stages[m["n"]]) if ev_of(m) else stages[m["n"]]
             st(f"match {m['n']}: event {m['event_full']}")
     save()
 
 COPY = {}                                         # 2026-10-26 perf: match n -> {"ev": Event, "log": [...]}
+
+
+OFFSETS_READY = threading.Event()
+
+
+def start_prewarm(a, m, folder):
+    """2026-11-23 (speed review #2): head start for a later match (audio read + measured, intro/FINAL pre-rendered),
+    detached, low priority, one at a time (prewarm.py). Match 1's setup starts at once, so it gets none."""
+    try:
+        if m["n"] == MS[0]["n"] or open(W + r"\prewarm.txt", encoding="utf-8").read().strip().lower().startswith("off"):
+            return
+    except OSError:
+        pass
+    try:
+        stg = per_match(a.stage, len(MS)).get(m["n"])
+        ev = ((ev_of(m) + " \u00b7 " + stg) if ev_of(m) else stg) if stg else (ev_of(m) or "")
+        args = [PY, W + r"\prewarm.py", folder, "--since", f"{T_START:.0f}"] + (["--event", ev] if ev else [])
+        t2 = per_match(a.team2, len(MS)).get(m["n"])
+        if t2:
+            args += ["--team2", t2]
+        if a.age:
+            args += ["--age", a.age]                    # run-match gets the same --age
+        OFFSETS_READY.wait(15 * 60)                     # setup writes the camera-start offset before camera-time
+        if m.get("offset") is not None:
+            args += ["--offset", ot.fmt(m["offset"])]
+        subprocess.Popen(args, cwd=W, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x00000008 | NOWIN | 0x00004000)     # detached, no window, below-normal priority
+        tlog(f"match {m['n']}: head start started (prewarm.py)")
+    except Exception as e:
+        tlog(f"match {m['n']}: head start not started ({e!r:.150})")
 
 
 def copy_wait(m):
@@ -566,10 +761,25 @@ def resume_fill(m):
     return True
 
 
+def zoom_preview(m):
+    """2026-12-08 (the owner films at 1x): framing preview per match before its setup -> 'ZOOM CHECK READY match n'"""
+    try:
+        import auto_zoom as _az
+        if not _az.enabled(m["folder"]) or os.path.exists(os.path.join(m["folder"], "_workflow", "zoom-choice.json")):
+            return
+        if os.path.exists(os.path.join(m["folder"], "_workflow", "zoom-proposal.json")) and \
+                os.path.exists(os.path.join(_az.OUTD, f"zoom-check-{m['n']}.jpg")):
+            return
+        _az.preview(m["folder"], m["n"], st, m.get("team2", ""))
+    except Exception as e:
+        st(f"match {m['n']}: *** framing preview failed ({e!r:.120}) - the safe framing will be used")
+
+
 def prepare_one(a, m, rebuild=False):
-    args = [PY, W + r"\run-match.py", "--folder", m["folder"], "--hold-export", "--no-picture-check"] + (["--rebuild"] if rebuild else [])
-    if m.get("event_full") or R.get("event"):
-        args += ["--event", m.get("event_full") or R["event"]]
+    zoom_preview(m)
+    args = [PY, W + r"\run-match.py", "--folder", m["folder"], "--hold-export", "--no-picture-check", "--no-event-lookup"] + (["--rebuild"] if rebuild else [])
+    if m.get("event_full") or ev_of(m):
+        args += ["--event", m.get("event_full") or ev_of(m)]
     if a.age:                                     # 2026-11-02: "15U" in YouTube titles only
         args += ["--age", a.age]
     if (a.two_sets or "").strip().lower() == "all" or m["n"] in [int(x) for x in re.findall(r"\d+", a.two_sets or "")]:
@@ -587,9 +797,20 @@ def prepare_one(a, m, rebuild=False):
         args += ["--project", f"zz tournament {m['n']}", "--export-name", f"zz tournament {m['n']}"]
     st(f"match {m['n']} of {len(MS)}: setup + finish ({m['hhmm']} vs {m['team2']}) …")
     t0 = time.time()
+    try:
+        before_status = open(W + r"\run-match-status.txt", encoding="utf-8", errors="replace").read()
+    except OSError:
+        before_status = None
     subprocess.run(args, cwd=W, env=UTF8, creationflags=NOWIN)
     lines = open(W + r"\run-match-status.txt", encoding="utf-8").read().strip().splitlines()
     tlog(f"--- match {m['n']} run-match-status ---\n" + "\n".join(lines))
+    # 2026-12-05 (Riverside Rapids): a setup that crashed after creating the project left it half-built; every restart then
+    # stopped on "a project called ... already exists". Rebuild once as a new project version (the old one is kept).
+    if not rebuild and lines and "RUN READY FOR PICTURE CHECK" not in lines[-1] \
+            and "\n".join(lines) != (before_status or "").strip() and os.path.getmtime(W + r"\run-match-status.txt") >= t0 \
+            and any(re.search(r"setup: ERROR: a project called '.*' already exists", l) for l in lines[-6:]):
+        st(f"match {m['n']}: a half-built project from an earlier crash is in the way - rebuilt as a new project version")
+        return prepare_one(a, m, rebuild=True)
     if not lines or "RUN READY FOR PICTURE CHECK" not in lines[-1]:
         tstop(f"match {m['n']} ({m['team2']}): " + (lines[-1][9:] if lines else "run-match gave no status")
               + f" — rerun: run-tournament.py --folders … --resume")
@@ -715,6 +936,8 @@ UP_STATUS = W + r"\yt-upload-status.txt"
 PLAYLIST = "Home Team 14U \u2013 2026-2027 Season"
 PLAYLIST_ID = "YOUR_PLAYLIST_ID"                     # 2026-11-09 (review finding 17): by id, checked on the channel that day
 UPQ, UPCUR = [], {}
+T_HOLD = [T_START]                                   # 2026-12-05: when upload-hold.txt starts to count (see hold_since)
+UP_TRIES = 3                                         # 2026-12-05: a failed upload is retried, then holds the later matches
 
 
 _APPROVAL_SAID = {}
@@ -729,11 +952,8 @@ def approved_set():
         return None
     raw = open(UP_APPROVED, encoding="utf-8").read().strip()
     txt = raw.lower()
-    words = re.sub(r"sync-ok", " ", txt)
-    if re.search(r"\b(all|ok|yes)\b", words):
-        got = {m["n"] for m in MS}
-    else:
-        got = {int(x) for x in re.findall(r"\d+", words)} & {m["n"] for m in MS}
+    import auto_upload as _au                      # 2026-11-22 audit B1: same rules as run-match
+    got = _au.approved(raw, {m["n"] for m in MS})
     key = (raw, os.path.getmtime(UP_APPROVED))
     if _APPROVAL_SAID.get("k") != key:
         _APPROVAL_SAID["k"] = key
@@ -747,19 +967,9 @@ def approved_set():
 
 
 def sync_gate(m, force=False):
-    """2026-11-03 (the time sync is very important): an automatic upload waits for the match's score-
-    timing check and is HELD when it flags a set. Returns "ok", "wait" or "held: <reason>"."""
-    if force:
-        return "ok"
-    p = os.path.join(m.get("folder") or "", "sync-check.txt")
-    if not os.path.exists(p):
-        t0 = m.setdefault("sync_wait_since", time.time())
-        return "wait" if time.time() - t0 < 30 * 60 else "held: the score-timing check never finished"
-    txt = open(p, encoding="utf-8").read()
-    if "skipped" in txt:
-        return "held: the score-timing check was skipped (" + txt.strip().splitlines()[0][12:80] + ")"
-    flags = [l for l in txt.splitlines() if l.startswith("FLAG")]
-    return ("held: " + flags[0][6:140]) if flags else "ok"
+    """the score-timing check before an automatic upload - shared code in auto_upload.py (2026-11-22 audit B1)"""
+    import auto_upload as _au
+    return _au.sync_gate(m.get("folder"), force, m.setdefault("sync_wait_since", time.time()))
 
 
 PUMP_LOCK = threading.RLock()
@@ -793,9 +1003,14 @@ def _pump_uploads(a):
         if UPCUR["proc"].poll() is None:
             return True
         m = UPCUR["m"]
-        tail = open(UP_STATUS, encoding="utf-8").read().strip().splitlines() if os.path.exists(UP_STATUS) else []
+        body = open(UP_STATUS, encoding="utf-8", errors="replace").read() if os.path.exists(UP_STATUS) else ""
+        # 2026-12-05 (Codex review): the status belongs to THIS attempt only if yt-upload rewrote it ("upload started:
+        # <file>", first line) after the launch marker below - never take a previous upload's success lines.
+        mine = bool(UPCUR.get("token")) and UPCUR["token"] not in body \
+            and re.search(r"^\d\d:\d\d:\d\d upload started: " + re.escape(os.path.basename(m["export_file"])) + r" ", body) is not None
+        tail = body.strip().splitlines() if mine else []
         okl = [l for l in tail if "UPLOAD OK" in l]
-        if okl and os.path.basename(m["export_file"]) in open(UP_STATUS, encoding="utf-8").read():
+        if okl:
             url = okl[-1].split("UPLOAD OK ", 1)[1].split()[0]
             m["upload"] = url
             st(f"match {m['n']} UPLOAD OK {url}")
@@ -803,18 +1018,53 @@ def _pump_uploads(a):
             for l in extra:
                 st(f"match {m['n']} upload note: {l[9:]}")
         else:
-            m["upload"] = "FAILED"
-            st(f"match {m['n']} UPLOAD FAILED: " + (tail[-1][9:] if tail else "no status"))
+            m["up_tries"] = m.get("up_tries", 0) + 1
+            why = tail[-1][9:] if tail else "no status"
+            # 2026-12-05 (Codex review): the video may be on YouTube although a later step (thumbnail / playlist /
+            # check / receipt) failed - never upload it twice. This attempt's own "uploaded: <url>" line first, then
+            # the receipt log; a receipt log that exists but can't be read = unknown -> look again in 2 min.
+            url = next((mm.group(1) for mm in (re.search(r"uploaded: (https://\S+)", l) for l in tail) if mm), None)
+            unknown = False
+            if not url:
+                state, url = receipt(m["export_file"])
+                unknown = state == "unknown"
+            if url:
+                m["upload"] = url
+                st(f"match {m['n']} UPLOAD OK {url} - but a later step failed ({why}); fix by hand with yt-upload.py update")
+            elif unknown:
+                m["up_tries"] -= 1
+                m["retry_at"] = time.time() + 120
+                UPQ.insert(0, m)
+                st(f"match {m['n']} upload failed ({why}) and the upload log can't be read - looking again in 2 min, no re-upload yet")
+            elif m["up_tries"] < UP_TRIES:                 # 2026-12-05 (Codex review): retry, and keep the order -
+                m["retry_at"] = time.time() + 120        # a failed match used to drop out and let the next one go first
+                UPQ.insert(0, m)
+                st(f"match {m['n']} upload failed ({why}) - retry {m['up_tries']} of {UP_TRIES - 1} in 2 min")
+            else:
+                m["upload"] = "FAILED"
+                UPQ.insert(0, m)
+                st(f"match {m['n']} UPLOAD FAILED {UP_TRIES} times: {why} - the matches after it wait (uploads go in match order)")
         UPCUR.clear(); save(); write_summary()
     ok = approved_set()
     ok = set(ok) if ok is not None else set()
+    try:                                             # 2026-12-05: "hold" beats every approval, the one-shot
+        import auto_upload as _au                    # standing OK included (upload-hold.txt was ignored for approved matches)
+        for m in UPQ:
+            if m["n"] in ok and _au.held(T_HOLD[0], m["n"]):
+                ok.discard(m["n"])
+                if m.get("auto_said") != "hold":
+                    m["auto_said"] = "hold"
+                    st(f"match {m['n']}: upload on hold (the owner said hold) - goes when upload-hold.txt no longer names it")
+    except Exception as e:                           # can't tell whether the owner said hold -> nothing uploads this round
+        tlog("hold check error: " + repr(e)[:200])
+        ok = set()
     try:                                             # 2026-11-22: auto-upload when nothing is flagged
         import auto_upload as _au
         if _au.enabled():
             for m in UPQ:
                 if m["n"] in ok:
                     continue
-                if _au.held(T_START, m["n"]):
+                if _au.held(T_HOLD[0], m["n"]):
                     if m.get("auto_said") != "hold":
                         m["auto_said"] = "hold"; st(f"match {m['n']}: auto-upload not used (the owner said hold) - waits for his OK")
                     continue
@@ -829,11 +1079,25 @@ def _pump_uploads(a):
         tlog("auto-upload check error: " + repr(e)[:200])
     if not ok:
         return bool(UPQ)
-    for m in list(UPQ):
+    UPQ.sort(key=lambda x: x["n"])                   # 2026-12-05: never upload out of order - the first match
+    for m in list(UPQ):                              # still waiting (OK, hold or score-timing check) holds the ones after it
+        before = [x for x in MS if x["n"] < m["n"] and not up_done(x)]
+        if before:                                   # an earlier match not uploaded yet (not even queued) holds this one
+            if m.get("order_said") != f"before {before[0]['n']}":
+                m["order_said"] = f"before {before[0]['n']}"
+                st(f"match {m['n']} waits for match {before[0]['n']} to upload first (uploads go in match order)")
+            break
+        if m.get("upload") == "FAILED" or time.time() < m.get("retry_at", 0):
+            break
         if m["n"] not in ok:
-            continue
-        UPQ.remove(m)
+            if m.get("order_said") != "wait":
+                m["order_said"] = "wait"
+                later = [x["n"] for x in UPQ if x["n"] > m["n"]]
+                if later:
+                    st(f"match(es) {','.join(map(str, later))} wait for match {m['n']} (uploads go in match order)")
+            break
         if a.test:
+            UPQ.remove(m)
             st(f"match {m['n']} upload skipped (test run)"); m["upload"] = "test - not uploaded"
             continue
         g = sync_gate(m, force=fresh(UP_APPROVED) and m["n"] in (approved_set() or set())
@@ -843,12 +1107,27 @@ def _pump_uploads(a):
                 m["upload"] = "HELD"; m["held_said"] = True
                 st(f"match {m['n']} UPLOAD HELD - {g[6:]} - needs the owner's OK (upload-approved.txt '{m['n']} sync-ok')")
                 save(); write_summary()
-            UPQ.append(m)                              # stays queued: waits for the check / the owner's sync-ok
+            break                                      # stays queued, first in line: waits for the check / the owner's sync-ok,
+                                                       # and the matches after it wait too (2026-12-05: in order)
+        state, url = receipt(m["export_file"])        # 2026-12-05 (Codex review): never upload a video that is already up
+        if state == "found":
+            UPQ.remove(m); m["upload"] = url
+            st(f"match {m['n']}: already on YouTube - {url} (not uploaded again)")
+            save(); write_summary()
             continue
+        if state == "unknown":
+            if m.get("receipt_said") != "unknown":
+                m["receipt_said"] = "unknown"
+                st(f"match {m['n']}: the upload log can't be read - waiting (it may already be on YouTube)")
+            break
         args = [PY, W + r"\yt-upload.py", "upload", "--channel", "main", "--expect-channel", "Home Team",
                 "--video", m["export_file"],
                 "--text", m["text"], "--thumb", m["thumbnail"], "--playlist", PLAYLIST, "--playlist-id", PLAYLIST_ID]
-        UPCUR.update({"m": m, "proc": subprocess.Popen(args, cwd=W, env=UTF8, creationflags=NOWIN)})
+        token = f"attempt {os.getpid()}-{time.time():.3f} match {m['n']}"   # 2026-12-05: marks the status as not yet rewritten
+        with open(UP_STATUS, "w", encoding="utf-8") as f_:
+            f_.write(time.strftime("%H:%M:%S ") + f"upload queued ({token})\n")
+        UPCUR.update({"m": m, "proc": subprocess.Popen(args, cwd=W, env=UTF8, creationflags=NOWIN), "token": token})
+        UPQ.remove(m)                                # 2026-12-05 (Codex review): only once the uploader really started
         st(f"match {m['n']} uploading \u2026")
         return True
     return bool(UPQ)
@@ -875,16 +1154,33 @@ def export_all(a, picks):
     project_etas(time.time(), spf)
     write_summary()
     for m in MS:
-        if os.path.exists(m["export_file"]):
+        from export_validation import validate_export, next_export_name
+        exists = os.path.exists(m["export_file"])
+        valid, reason = validate_export(m["export_file"], m["frames"]) if exists else (False, "missing")
+        if exists and not valid:
+            m["export_name"] = next_export_name(m["export_file"])
+            st(f"match {m['n']}: existing export failed verification ({reason}); kept intact, retry as {m['export_name']}")
+        if valid:
             m["export_state"] = "already there"
             st(f"match {m['n']}: export already there — not redone: {m['export_file']}")
+            state, url = receipt(m["export_file"])       # 2026-11-22 (one-shot #28) / 2026-12-05 (Codex review): every
+            if state == "found":                          # resume finishes what the stop left undone, in match order
+                                                          # ("unknown" is queued: the launch re-checks and waits)
+                m["upload"] = url
+                st(f"match {m['n']}: already uploaded before the restart - {url}")
+            else:
+                with PUMP_LOCK:
+                    UPQ.append(m)
+                pump_uploads(a)
             continue
         try:
             cur = pm.GetCurrentProject()
             if cur and cur.IsRenderingInProgress():
                 raise Stop(f"'{cur.GetName()}' is still exporting")
             if not cur or cur.GetName() != m["project"]:
-                if cur:
+                # 2026-11-22 (one-shot test): a freshly started Resolve sits on "Untitled Project" - SaveProject on it
+                # opens a "Save current project" name box that blocks the run (seen after the export-crash restart)
+                if cur and not cur.GetName().lower().startswith("untitled project"):
                     cur.DeleteAllRenderJobs()
                     pm.SaveProject()
                 if not pm.LoadProject(m["project"]):
@@ -893,9 +1189,11 @@ def export_all(a, picks):
             pick = picks[m["n"] - 1]
             ch = rm.parse_choice(pick) if pick else \
                 ("option 1: as filmed (no answer for this match)",) + rm.PIC_OPTIONS[1][1:] + ("top",)
-            m["picture"] = rm.apply_picture(r, ch)
+            rm.save_picture_choice(m["folder"], ch)      # 2026-12-06: TAVO uses the same zoom + brightness
+            m["picture"] = rm.apply_picture(r, ch, folder=m["folder"], n=m["n"], since=T_START,
+                                            say=lambda s_, n_=m["n"]: st(f"match {n_} " + s_))   # 2026-12-08: + auto framing
             st(f"match {m['n']} picture: {m['picture']}")
-            ns.export_name = f"zz tournament {m['n']}" if a.test else None
+            ns.export_name = m.get("export_name") or (f"zz tournament {m['n']}" if a.test else None)
             res = rm.export_waiting(r, ns, m["folder"], lambda s_: st(f"match {m['n']} " + s_))
             st(f"match {m['n']} export: " + rm.last(res))
             if not res.get("ok"):
@@ -938,7 +1236,7 @@ def export_all(a, picks):
                     write_summary()
                     if not ready_said:
                         ready_said = True
-                        st(f"TOURNAMENT READY FOR APPROVAL — exporting match {m['n']} of {len(MS)}, "
+                        st(f"{ready_word()} — exporting match {m['n']} of {len(MS)}, "
                            f"done ~{m['eta']} ({m['eta_iso']}); all exports done ~{MS[-1].get('eta')}")
                 pump_uploads(a)
                 time.sleep(60 if not s.get("joining") else 30)
@@ -948,13 +1246,15 @@ def export_all(a, picks):
             m.update({"eta": hm(time.time()), "eta_iso": iso(time.time()), "eta_how": "finished"})
             if not ready_said:                             # very short export: done before measuring
                 ready_said = True
-                st(f"TOURNAMENT READY FOR APPROVAL — match {m['n']} already exported")
+                st(f"{ready_word()} — match {m['n']} already exported")
             project_etas(time.time(), spf)
             save()
             write_summary()
             st(f"match {m['n']} " + (f"EXPORT OK: {m['export_file']}" if ok else "*** EXPORT CHECK FAILED: " + rm.last(s)))
             if ok:
-                UPQ.append(m); pump_uploads(a)
+                with PUMP_LOCK:
+                    UPQ.append(m)
+                pump_uploads(a)
             if not ok:
                 raise Stop(f"match {m['n']} export check failed — " + rm.last(s)[:200])
         except Stop as e:
@@ -1011,9 +1311,10 @@ def main():
     ap.add_argument("--date"); ap.add_argument("--folders", nargs="+")
     ap.add_argument("--team", default="Home Team")   # 2026-11-09: only this team's match files (Drive folder is shared)
     ap.add_argument("--event"); ap.add_argument("--ask-event", action="store_true")
+    ap.add_argument("--no-event-lookup", action="store_true")   # 2026-11-24: don't take the event from the web app
     ap.add_argument("--tavo", nargs="?", const="all")
     ap.add_argument("--resume", action="store_true"); ap.add_argument("--test", action="store_true")
-    ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--no-picture-check", action="store_true")
+    ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--no-picture-check", action="store_true")   # kept: no-op since 2026-11-22
     ap.add_argument("--live-scoreboard", action="store_true")   # 2026-10-19: skip the scoreboard pictures
     ap.add_argument("--offset")                  # camera started N s before START: "5" or "1:5,3:2"
     ap.add_argument("--team2")                   # 2026-10-26: per-match opponent names "2:Oakridge Lions 15U,3:Eastview Apex 15U"
@@ -1021,13 +1322,31 @@ def main():
     ap.add_argument("--age")                     # 2026-11-02: "15U" -> added after the opponent in YouTube titles/descriptions only
     ap.add_argument("--two-sets")                # 2026-11-02: "3" / "1,3" / "all": scorekeeper set to best of 3 by mistake -> 2 sets total
     ap.add_argument("--other-scorer")            # 2026-11-22 (#13): "all" / "2,3" = someone else scored those matches on their phone
+    ap.add_argument("--one-shot", action="store_true")   # 2026-11-22 (#25): no approval / questions; waits + restarts itself
+    ap.add_argument("--restart-n", type=int, default=0)  # one-shot restarts so far (set by the run itself)
     ap.add_argument("--winner")                  # 2026-11-22 (#8): "3:1" = match 3: count team 1 (us) the winners, its last set (time ran out) not counted
+    ap.add_argument("--no-zoom", action="store_true")    # 2026-12-08: filmed at 2x - no auto framing
     a = ap.parse_args()
+    if a.no_zoom:
+        os.environ["AUTO_ZOOM"] = "off"
+    ONE.update(on=a.one_shot, args=a)
+    T_HOLD[0] = hold_since(a)
     st("TOURNAMENT STARTED " + " ".join(sys.argv[1:]), first=True)
     open(TLOG, "w", encoding="utf-8").write("run-tournament " + time.strftime("%Y-%m-%d %H:%M") + "\n")
     try:                                                  # 2026-11-22 (#16): everything missing, in one go
         import preflight as _pf
-        _mi, _wa, _ln = _pf.check(tournament=True, need_card=not a.folders)
+        if a.one_shot:                                    # 2026-11-22 (#27): wait for the card / Drive, start Resolve
+            try:
+                import alert as _al0
+                _alf = lambda t_, b_: _al0.alert(t_, b_, key="wait " + b_[:60])
+            except Exception:
+                _alf = None
+            _mi, _wa, _ln = _pf.wait_ready(st, True, not a.folders, alert=_alf, ingest=True)
+        else:
+            _mi, _wa, _ln = _pf.check(tournament=True, need_card=not a.folders, ingest=True, say=st)
+            if any("not open" in x for x in _mi):        # 2026-11-22: Claude may start Resolve itself
+                _pf.start_resolve(st)
+                _mi, _wa, _ln = _pf.check(tournament=True, need_card=not a.folders)
         st(_ln)
         R["preflight"] = _ln
         if _mi:
@@ -1048,12 +1367,19 @@ def main():
     os.makedirs(T, exist_ok=True)
     R["args"] = vars(a)
     R["event"] = a.event
+    if a.one_shot:                                        # 2026-11-22 (#25): the owner's standing OK - every match, sync flags don't hold
+        open(UP_APPROVED, "w", encoding="utf-8").write("all sync-ok (one-shot)\n")
+        if a.ask_event and not a.event:
+            st("one-shot: no event given - taken from the web app if one was added, else none (never asked mid-run)")
+            a.ask_event = False
 
     # 0. matches + space
     matches_from_folders(a) if a.folders else matches_from_card(a)
     R["tavo_list"] = list(range(1, len(MS) + 1)) if a.tavo == "all" else \
         [int(x) for x in re.findall(r"\d+", a.tavo or "")]
     st(f"{len(MS)} matches on {R.get('date')}: " + ", ".join(f"{m['n']}) {m['hhmm']} vs {m['team2']}" for m in MS))
+    if not R.get("event") and not a.no_event_lookup:
+        web_event(a)                                      # 2026-11-24: the event typed on the parents' web app
     space_check(a)
     copy_gb = 0 if a.folders else sum(m.get("gb", 0) for m in MS)
     approx = time.time() + copy_gb * COPY_S_PER_GB + len(MS) * 6 * 60 + 60
@@ -1063,10 +1389,8 @@ def main():
 
     announce_offsets(a)                                   # 2026-10-14: goes out with the picture check
 
-    # 1. picture check from the card / folders (before the copy)
-    if not a.no_picture_check:
-        picture_rows()
-        picture_combined()
+    # 1. (2026-11-22 audit A3: the tournament picture check was removed - the run sheet always passed
+    #    --no-picture-check and no picture answer has been given since 2026-10-25; every match exports as filmed)
     if a.dry_run:
         write_summary()
         st("TOURNAMENT DRY RUN DONE")
@@ -1078,7 +1402,7 @@ def main():
     # in. Card ~85 MB/s (~5 min per match) overlaps setup + finish (~6 min per match): ~20 min saved on
     # a 5-match day. The copier only runs copy-card.py one match at a time (as before) and keeps the
     # log lines; status/log writing and stopping stay in this thread.
-    pipelined = not a.folders and (R.get("picture_check") or a.no_picture_check)
+    pipelined = not a.folders
     if pipelined:
         COPY.update({m["n"]: {"ev": threading.Event(), "log": None} for m in MS})
         def copier():
@@ -1090,6 +1414,8 @@ def main():
                 except Exception as e:
                     c["log"] = [f"         copier error {e!r}"]
                 c["ev"].set()
+                if c["log"] and "COPY OK" in c["log"][-1]:
+                    start_prewarm(a, m, c["log"][-1].split(" \u2014 ")[-1].strip())
                 if not c["log"] or "COPY OK" not in c["log"][-1]:
                     for rest in MS[MS.index(m) + 1:]:          # stop copying; the main thread reports it
                         COPY[rest["n"]]["log"] = ["         not copied (an earlier match's copy failed)"]
@@ -1108,13 +1434,6 @@ def main():
             m["folder"] = log[-1].split(" — ")[-1].strip()
             st(f"copy ok: {m['folder']}")
             save()
-        if not R.get("picture_check") and not a.no_picture_check:      # matches without clock times
-            for m in MS:
-                if not m.get("pic_img"):
-                    c = sorted(glob.glob(m["folder"] + r"\DJI_*.MP4"))
-                    m["pic_clip"] = c[0] if len(c) == 1 else max(c[:2], key=os.path.getsize)
-            picture_rows()
-            picture_combined()
 
     # 3. event, asked once (same as run-match --ask-event)
     if a.ask_event and not R["event"]:
@@ -1130,10 +1449,14 @@ def main():
 
     # 3b. camera-start offsets (2026-10-14): --offset or the owner's answer; written by run-match into each folder's .json
     resolve_offsets(a)
+    OFFSETS_READY.set()                                   # 2026-11-23: the head starts need each match's offset
 
     # 3c. per-match opponent names / stage labels (2026-10-26); pipelined copy: per match, below
     if not pipelined:
         apply_overrides(a)
+        for m in MS[1:]:                                  # 2026-11-23: clips already on E: -> head start for 2..N now
+            if not (a.resume and os.path.exists(os.path.join(m["folder"], "_workflow", "prepare-state.json"))):
+                start_prewarm(a, m, m["folder"])
 
     # 4. setup + finish, match by match
     for m in MS:
@@ -1159,25 +1482,11 @@ def main():
     project_etas(time.time(), 0.95 / 59.94)
     write_summary()
     R["ready_said"] = True
-    st(f"TOURNAMENT READY FOR APPROVAL — kit ready, exports start now; estimated done: match 1 ~{MS[0].get('eta')}, "
+    st(f"{ready_word()} — kit ready, exports start now; estimated done: match 1 ~{MS[0].get('eta')}, "
        f"all ~{MS[-1].get('eta')} ({MS[-1].get('eta_iso')}, estimate - re-measured while exporting)")
 
-    # 6. one picture answer for every match
+    # 6. every match as filmed (picture options: run-match --picture on a single match)
     picks = [None] * len(MS)
-    if not a.no_picture_check and (fresh(PIC_ASKED) or fresh(PIC_PENDING)):
-        txt = None
-        for i in range(41):
-            if fresh(PIC_PENDING):
-                txt = open(PIC_PENDING, encoding="utf-8").read()
-                break
-            if i == 0:
-                st("waiting for the picture choices (picture-pending.txt) …")
-            if i < 40:
-                time.sleep(15)
-        picks = parse_multi(txt, len(MS))
-        R["picture_answer"] = txt
-        st("picture choices: " + ("; ".join(f"{k}: {p or 'as filmed'}" for k, p in enumerate(picks, 1))
-                                  if txt else "no answer in 10 min — every match as filmed"))
 
     # 7. exports, one after another; 8. TAVO afterwards
     export_all(a, picks)
@@ -1191,11 +1500,36 @@ def main():
         st("uploads NOT done (no OK in 3 h): " + ", ".join(str(m["n"]) for m in UPQ))
     tavo_all()
     if not a.test:
-        start_archive(st)                                 # 2026-11-22 (#11): after the last export + TAVO
+        if a.one_shot:
+            import auto_upload as _au
+            _au.start_archive(st, PY, W, wait=True)       # 2026-11-22 (#27): J: not in -> waits for it
+        else:
+            start_archive(st)                             # 2026-11-22 (#11): after the last export + TAVO
     okc = sum(1 for m in MS if m.get("export_state") in ("EXPORT OK", "already there"))
     save()
-    write_summary()
-    st(f"TOURNAMENT EXPORTS DONE — {okc} of {len(MS)} OK" + (" (TAVO done)" if R.get("tavo_list") else ""))
+    extra = []
+    if a.one_shot:                                        # 2026-11-22 (#25): one final summary - what to check later
+        import auto_upload as _au
+        upc, chk = 0, []
+        for m in MS:
+            u = m.get("upload") or ""
+            if u.startswith("http") or u.startswith("test"):
+                upc += 1
+            else:
+                chk.append(f"match {m['n']} not uploaded ({u or 'no upload'})")
+            try:
+                c_, why_ = _au.clean(m.get("folder"), m.get("flags"))
+            except Exception as e:
+                c_, why_ = "no", repr(e)[:80]
+            if c_ != "ok":
+                chk.append(f"match {m['n']} vs {m['team2']}: {why_[:140]}")
+            ab = bright_of(m) or {}
+            if "very dark" in ab.get("note", ""):
+                chk.append(f"match {m['n']}: {ab['note']}")
+        extra = [f"ONE-SHOT: {upc} of {len(MS)} uploaded"] + (["check later: " + " | ".join(chk)] if chk else ["nothing flagged"])
+    write_summary(extra)
+    st(f"TOURNAMENT EXPORTS DONE — {okc} of {len(MS)} OK" + (" (TAVO done)" if R.get("tavo_list") else "")
+       + (" — " + "; ".join(extra) if extra else ""))
 
 
 if __name__ == "__main__":

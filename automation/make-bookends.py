@@ -142,9 +142,19 @@ def camera_clips(folder):
         m = re.search(r"_(\d{4})_", os.path.basename(p)); return (int(m.group(1)) if m else 0, os.path.basename(p))
     out = []
     for f in sorted(files, key=chap):
-        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames",
-                            "-of", "json", f], capture_output=True, text=True)
-        out.append((f, int(json.loads(r.stdout)["streams"][0]["nb_frames"])))
+        n = None
+        try:                                     # 2026-12-05: frame count saved by copy-card.py beside the clip
+            sc = json.load(open(f + ".frames", encoding="utf-8"))
+            st = os.stat(f)
+            if isinstance(sc, dict) and sc.get("size") == st.st_size and sc.get("mtime") == int(st.st_mtime) and int(sc["nb_frames"]) > 0:
+                n = int(sc["nb_frames"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            n = None
+        if n is None:
+            r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames",
+                                "-of", "json", f], capture_output=True, text=True)
+            n = int(json.loads(r.stdout)["streams"][0]["nb_frames"])
+        out.append((f, n))
     return out
 
 
@@ -179,10 +189,15 @@ def plan():
         ci = json.load(open(os.path.join(folder, "copy-info.txt"), encoding="utf-8"))
         off = float(ci.get("start_offset_s"))
         try:                       # 2026-10-14: the scores may already be shifted by the match .json's "offset"
-            jo = float(json.load(open(info["matchFile"], encoding="utf-8")).get("offset") or 0.0)
+            mj = json.load(open(info["matchFile"], encoding="utf-8"))
+            jo = float(mj.get("offset") or 0.0)
         except Exception:
-            jo = 0.0
-        if abs(off) > 5 and abs(off + jo) > 5:
+            mj, jo = {}, 0.0
+        # 2026-11-22 (audit A1): since 2026-11-02 camera-time.py places the scores by the camera clock (it writes
+        # "offsetHow"/"offsetApplied"), so the gap is already handled - and camera-time + sync-check report an unusual
+        # gap themselves. This old warning now only fires when camera-time did not run (it blocked auto-upload).
+        placed = bool(mj.get("offsetHow") or "offsetApplied" in mj)
+        if abs(off) > 5 and abs(off + jo) > 5 and not placed:
             flags.append(f"the camera started {abs(off):.0f} s {'after' if off > 0 else 'before'} START was tapped "
                          f"(or the camera clock is off) — check that scores change right after rallies; "
                          f"if they're off by that much, re-apply with that offset")

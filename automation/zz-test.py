@@ -29,7 +29,7 @@ W = r"C:\Users\YOURNAME\scoreboard-pipeline"
 PY = r"C:\Python314\python.exe"
 OC = W + r"\_overlay_check"
 ROOT = r"E:\Volleyball Matches"
-MASTER = os.path.join(ROOT, "_zz-fixture-master")
+MASTER = os.environ.get("ZZ_MASTER") or os.path.join(ROOT, "_zz-fixture-master")   # 2026-12-17: ZZ_MASTER=...\_zz-fixture-iphone
 DRIVE_DIR = "F:\\My Drive\\Volleyball Matches \u2013 Scorekeeper"
 STATUS = W + r"\zz-test-status.txt"
 TS = time.strftime("%Y%m%d-%H%M%S")
@@ -331,7 +331,7 @@ def main():
             for f_ in folders:
                 st(set_team2(f_, args[args.index("--team2") + 1]))
         st("running: " + " ".join(os.path.basename(c) if c.endswith(".py") else c for c in cmd[1:]))
-        rc = subprocess.run(cmd, cwd=W, env=env, creationflags=NOWIN, timeout=7200).returncode
+        rc = subprocess.run(cmd, cwd=W, env=env, creationflags=NOWIN, timeout=4 * 3600).returncode   # 2026-11-22: one-shot restarts take longer
         tail = open(stat, encoding="utf-8", errors="replace").read().strip().splitlines()
         st("run ended (code %s): %s" % (rc, tail[-1][9:200] if tail else "no status"))
         if rc != 0 or not tail or "STOPPED" in tail[-1]:

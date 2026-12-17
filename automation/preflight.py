@@ -40,7 +40,16 @@ def resolve_info():
         return True, None, par.strip().lower()
 
 
+IPHONE_CARD = r"E:\iPhone card\DCIM"     # 2026-12-17: iPhone clips after iphone_ingest.py (see copy-card.find_sources)
+
+
+def _newest(fs):
+    ts = [m.group(1) for f in fs for m in [re.match(r"DJI_(\d{14})", os.path.basename(f))] if m]
+    return max(ts) if ts else ""
+
+
 def card():
+    real = None, []
     for L in string.ascii_uppercase:
         if L in "ACE":
             continue
@@ -48,12 +57,31 @@ def card():
         if os.path.isdir(d):
             fs = glob.glob(os.path.join(d, "**", "DJI_*.MP4"), recursive=True)
             if fs:
-                return d, fs
-    return None, []
+                real = d, fs
+                break
+    ifs = glob.glob(os.path.join(IPHONE_CARD, "**", "DJI_*.MP4"), recursive=True)
+    if ifs and (not real[0] or _newest(ifs) > _newest(real[1])):
+        return IPHONE_CARD, ifs
+    return real
 
 
-def check(tournament=False, need_card=True):
+def iphone_ingest(say=print):
+    """2026-12-17: before looking for a card, bring in new iPhone clips (USB-C or E:\\iPhone inbox) - lossless remux.
+    Quick when there is nothing new. Never fatal."""
+    try:
+        sys.path.insert(0, W)
+        import iphone_ingest as _ii
+        msg = _ii.run(use_usb=True, since_days=3, say=say)
+        if msg:
+            say(msg)
+    except Exception as e:
+        say(f"iPhone check failed ({e!r:.120}) - carrying on")
+
+
+def check(tournament=False, need_card=True, ingest=False, say=None):
     missing, warn = [], []
+    if need_card and ingest:
+        iphone_ingest(say or print)
     try:
         run, mins, par = resolve_info()
         if not run:
@@ -67,7 +95,7 @@ def check(tournament=False, need_card=True):
     if need_card:
         src, fs = card()
         if not src:
-            missing.append("camera card not found (plug the SD card in)")
+            missing.append("camera footage not found (plug the SD card or the iPhone in; unlock the iPhone)")
         else:
             days = {}
             for f in fs:
@@ -75,6 +103,8 @@ def check(tournament=False, need_card=True):
                 if m:
                     days[m.group(1)] = days.get(m.group(1), 0) + os.path.getsize(f)
             need = days[max(days)] * 1.05 if days else 0
+            if src.upper().startswith("E:"):
+                need = 0                                  # 2026-12-17: iPhone card is on E: - clips are hard-linked
             try:
                 free = shutil.disk_usage(DEST).free
                 if free < need:
@@ -95,6 +125,75 @@ def check(tournament=False, need_card=True):
     except Exception:
         pass
     return missing, warn, line
+
+
+EXE = r"C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe"
+
+
+def scripting_ok():
+    """True when Resolve answers its scripting connection (fully started, Project Manager reachable)"""
+    try:
+        sys.path.append(r"C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting\Modules")
+        os.environ.setdefault("RESOLVE_SCRIPT_LIB", r"C:\Program Files\Blackmagic Design\DaVinci Resolve\fusionscript.dll")
+        import DaVinciResolveScript as d
+        r = d.scriptapp("Resolve")
+        return bool(r and r.GetProjectManager())
+    except Exception:
+        return False
+
+
+def start_resolve(say=print, wait_exit=300, wait_up=240):
+    """2026-11-22 (FIXES-TODO #28, the owner: Claude MAY start Resolve, never force-close it). Waits for a quitting /
+    crashed Resolve.exe to be gone (never kills it), then starts Resolve through Explorer (parent = explorer.exe,
+    like the Start menu, so the 'started by the Claude app' guard passes) and waits until scripting answers.
+    -> True when Resolve is up and scriptable."""
+    t0 = time.time()
+    while resolve_info()[0] and not scripting_ok() and time.time() - t0 < wait_exit:
+        time.sleep(5)                                     # a crashed / quitting Resolve hangs ~1 min before it exits
+    if resolve_info()[0]:
+        if scripting_ok():
+            return True
+        say("Resolve.exe is still there but not answering after %d min - not starting a second one" % (wait_exit // 60))
+        return False
+    say("starting DaVinci Resolve (through Explorer) ...")
+    subprocess.Popen(["explorer.exe", EXE], creationflags=NOWIN)
+    t1 = time.time()
+    while time.time() - t1 < wait_up:
+        time.sleep(5)
+        if resolve_info()[0] and scripting_ok():
+            time.sleep(20)                                # let it finish loading before the first project call
+            say(f"Resolve started and answering ({time.time() - t1:.0f} s)")
+            return True
+    say(f"Resolve did not come up within {wait_up // 60} min")
+    return False
+
+
+def wait_ready(say=print, tournament=True, need_card=True, alert=None, max_h=6, ingest=False):
+    """2026-11-22 (FIXES-TODO #27, one-shot): instead of stopping on a missing item, fix what can be fixed (start
+    Resolve) and wait for the rest (card, Drive, E: space), checking every minute. ONE status line + ONE alert when
+    something has to wait; another only when the missing list changes. -> (missing, warn, line); missing == [] = go."""
+    said, t0 = None, time.time()
+    while True:
+        mi, wa, ln = check(tournament, need_card, ingest, say)
+        if any("not open" in x for x in mi):
+            start_resolve(say)
+            mi, wa, ln = check(tournament, need_card)
+        if not mi:
+            if said:
+                say("pre-flight: everything is there now - carrying on")
+            return mi, wa, ln
+        if any("Claude app" in x for x in mi) or time.time() - t0 > max_h * 3600:
+            return mi, wa, ln                             # can't fix this one by waiting
+        key = "; ".join(mi)
+        if key != said:
+            said = key
+            say("WAITING (checking every minute, the run carries on by itself): " + key)
+            if alert:
+                try:
+                    alert("Volleyball run is waiting", key[:300])
+                except Exception:
+                    pass
+        time.sleep(60)
 
 
 if __name__ == "__main__":

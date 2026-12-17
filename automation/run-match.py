@@ -1,4 +1,4 @@
-"""
+r"""
 run-match.py — hands-off match chain (2026-10-07, the owner approved the idea).
 
 Runs the whole "start the volleyball workflow" chain on the PC without Claude
@@ -69,8 +69,6 @@ UTF8 = dict(os.environ, PYTHONIOENCODING="utf-8")
 results = {}
 sys.path.insert(0, W)
 import offset_tools as ot                     # 2026-10-14: camera-start offset (see --offset)
-OFF_PENDING = W + r"\offset-pending.txt"
-OFF_ASKED = W + r"\offset-asked.txt"
 OFF_SUGGEST = W + r"\offset-suggestion.txt"
 
 
@@ -150,9 +148,33 @@ def apply_clip_fix(r):
     return f"clip fix (clip-fix.txt): zoom {z}, pan {cf.get('pan', 0)}, tilt {cf.get('tilt', 0)}, slope {sl}, power {pw} on " + ", ".join(done)
 
 
-def apply_picture(r, choice):
-    """zoom / framing / brightness on the V1 camera clips of the Match timeline (notes: per-match tweaks)"""
+def save_picture_choice(folder, choice):
+    """2026-12-06: every TAVO file uses the YouTube edit (zoom + brightness) - make-tavo.py reads this"""
+    if not folder:
+        return
+    try:
+        label, z, sl, pw, anchor = choice
+        os.makedirs(os.path.join(folder, "_workflow"), exist_ok=True)
+        json.dump({"label": label, "zoom": z, "slope": sl, "power": pw, "anchor": anchor,
+                   "written": time.strftime("%Y-%m-%d %H:%M:%S")},
+                  open(os.path.join(folder, "_workflow", "picture-choice.json"), "w", encoding="utf-8"), indent=1)
+    except Exception:
+        pass
+
+
+def apply_picture(r, choice, folder=None, n=1, since=None, say=None):
+    """zoom / framing / brightness on the V1 camera clips of the Match timeline (notes: per-match tweaks).
+    2026-12-08 (the owner films at 1x): auto_zoom adds the approved framing when the choice has no zoom of its own."""
+    folder = folder or CLIP_FIX_FOLDER
+    try:
+        import auto_zoom as _az
+        choice, zl = _az.apply_to_choice(choice, folder, n, T_START if since is None else since, say or st)
+        if zl:
+            results["framing"] = zl
+    except Exception as e:
+        (say or st)(f"*** framing failed ({e!r:.120}) - no zoom")
     label, z, sl, pw, anchor = choice
+    save_picture_choice(folder, choice)
     if z == 1 and sl == 1 and pw == 1:
         cf = apply_clip_fix(r)
         return label + " — nothing to change" + (f"; {cf}" if cf else "")
@@ -165,12 +187,13 @@ def apply_picture(r, choice):
     if not tl:
         raise RuntimeError("no Match timeline")
     p.SetCurrentTimeline(tl)
-    tilt = {"top": -1, "bottom": 1, "centre": 0}[anchor] * (z - 1) * 1080
+    import auto_zoom as _az
+    pan, tilt = _az.offsets(z, anchor)                # 2026-12-08: same as before for top / bottom / centre, plus xy framing
     items = tl.GetItemListInTrack("video", 1) or []
     r.OpenPage("color")
     ok = 0
     for it in items:
-        a1 = it.SetProperty("ZoomX", z) and it.SetProperty("ZoomY", z) and it.SetProperty("Tilt", tilt)
+        a1 = it.SetProperty("ZoomX", z) and it.SetProperty("ZoomY", z) and it.SetProperty("Tilt", tilt) and it.SetProperty("Pan", pan)
         a2 = True
         if sl != 1 or pw != 1:
             a2 = it.SetCDL({"NodeIndex": "1", "Slope": f"{sl} {sl} {sl}", "Offset": "0 0 0",
@@ -182,7 +205,25 @@ def apply_picture(r, choice):
     if ok != len(items) or not items:
         raise RuntimeError(f"applied to {ok} of {len(items)} clips")
     cf = apply_clip_fix(r)                     # 2026-11-02: per-clip fix wins over the whole-match choice
-    return f"{label}, {anchor} edge kept — applied to {ok} camera clips (ZoomX now {chk}, Tilt {tilt:.0f})" + (f"; {cf}" if cf else "")
+    where = f"{anchor} edge kept" if not str(anchor).startswith("xy:") else "framed"
+    return f"{label}, {where} — applied to {ok} camera clips (ZoomX now {chk}, Pan {pan:.0f}, Tilt {tilt:.0f})" + (f"; {cf}" if cf else "")
+
+
+def apply_bright(r, sl, pw):
+    """2026-11-22: auto_bright's slope/power on every V1 camera clip of the Match timeline (clip-fix.txt clips are
+    re-done right after by apply_clip_fix, so a per-clip fix still wins)"""
+    p = r.GetProjectManager().GetCurrentProject()
+    tl = next((x for x in (p.GetTimelineByIndex(i) for i in range(1, p.GetTimelineCount() + 1)) if x.GetName().startswith("Match")), None)
+    if not tl:
+        return "no Match timeline - not applied"
+    p.SetCurrentTimeline(tl)
+    items = tl.GetItemListInTrack("video", 1) or []
+    r.OpenPage("color")
+    ok = sum(bool(it.SetCDL({"NodeIndex": "1", "Slope": f"{sl} {sl} {sl}", "Offset": "0 0 0", "Power": f"{pw} {pw} {pw}",
+                             "Saturation": "1.0"})) for it in items)
+    r.OpenPage("edit")
+    r.GetProjectManager().SaveProject()
+    return f"applied to {ok} of {len(items)} camera clips"
 
 
 UPDATE_TITLES = ("Software Update", "DaVinci Resolve Update", "Update Available")
@@ -349,18 +390,9 @@ def summary(extra=()):
 
 
 def start_archive(say):
-    """2026-11-22 (FIXES-TODO #11): copy the match folders to the external drive (J:) right after the last export,
-    instead of by hand. Only when J:\\Volleyball Matches is there; archive-matches.py copies + verifies, never deletes.
-    Claude tells the owner "safe to format the card" only when archive-log.txt ends ARCHIVE OK."""
-    try:
-        if not os.path.isdir(r"J:\Volleyball Matches"):
-            say("archive not started - external drive J: not plugged in (run archive-matches.py later)")
-            return
-        subprocess.Popen([PY, W + r"\archive-matches.py", "J:"], cwd=W, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000008 | 0x08000000)
-        say("archive to J: started in the background (archive-log.txt; ARCHIVE OK = safe to format the card)")
-    except Exception as e:
-        say(f"archive NOT started: {e!r:.200}")
+    """2026-11-22 (FIXES-TODO #11): the copy to J: after the last export - shared code in auto_upload.py"""
+    import auto_upload as _au
+    _au.start_archive(say, PY, W)
 
 
 def apply_format(folder, a):
@@ -449,13 +481,13 @@ def recover(name, a):
         return None
     RECOVER["n"] += 1
     t_crash = time.strftime("%H:%M")
-    st(f"RESOLVE CRASHED during {name} at {t_crash} — waiting up to {RECOVER_WAIT // 60} min for the owner to reopen it; "
+    st(f"RESOLVE CRASHED during {name} at {t_crash} — restarting it automatically (up to {RECOVER_WAIT // 60} min); "
        "the run carries on by itself")
     try:
         import alert as _al
         os.environ["VB_ALERT_FORCE"] = "1"
-        _al.alert("Resolve crashed - please reopen it", f"Resolve crashed at {t_crash} during {name}. Reopen DaVinci Resolve "
-                  "from the Start menu (don't open a project); the volleyball run carries on by itself.",
+        _al.alert("Resolve crashed - restarting it", f"Resolve crashed at {t_crash} during {name}. The run is restarting "
+                  "DaVinci Resolve itself and carries on - nothing to do unless another message says so.",
                   key="recover " + t_crash)
         os.environ.pop("VB_ALERT_FORCE", None)
     except Exception:
@@ -472,6 +504,8 @@ def recover(name, a):
         except Exception:
             running, parent = True, ""
         if not running:
+            if _pf and not RECOVER.get("started"):        # 2026-11-22 (#28): start it ourselves (never force-close)
+                RECOVER["started"] = _pf.start_resolve(st)
             continue
         if "claude" in (parent or ""):
             st("Resolve was reopened by the Claude app - the owner: close it and reopen it from the Start menu")
@@ -484,6 +518,7 @@ def recover(name, a):
     if not r2:
         st(f"recovery: Resolve not back after {RECOVER_WAIT // 60} min")
         return None
+    RECOVER.pop("started", None)
     CUR["r"] = r2
     if name == "setup":                           # half-built project: rebuild as the next free vN
         a.rebuild = True
@@ -532,6 +567,14 @@ def connect():
     except Exception as e:
         r = None
         results["connect_error"] = repr(e)
+    if not r:
+        try:                                          # 2026-11-22 (#28): closed -> start it through Explorer, once
+            import preflight as _pf
+            if not _pf.resolve_info()[0] and _pf.start_resolve(st):
+                import DaVinciResolveScript as d
+                r = d.scriptapp("Resolve")
+        except Exception as e:
+            results["start_resolve_error"] = repr(e)[:200]
     if not r:
         stop("can't reach Resolve — is it open? (Preferences > System > General > External scripting = Local)")
     ps = subprocess.run(["powershell", "-NoProfile", "-Command",
@@ -655,40 +698,16 @@ def announce_offset(dest):
 
 
 def resolve_offset(a, folder):
-    """Put the camera-start offset into THIS folder's .json copy (never the Drive original).
-    --offset N wins; otherwise a measured gap > 3 s is applied only if the owner said yes."""
-    fresh = lambda f: os.path.exists(f) and os.path.getmtime(f) >= T_START - 5
-    val, how = None, None
-    sg = results.get("offset_suggestion") or ot.suggest(folder)
-    if a.offset is not None:
-        val, how = a.offset, f"--offset {ot.fmt(a.offset)}"
-    elif sg:
-        if fresh(OFF_ASKED) or fresh(OFF_PENDING):
-            txt = None
-            for i in range(41):
-                if fresh(OFF_PENDING):
-                    txt = open(OFF_PENDING, encoding="utf-8").read()
-                    break
-                if i == 0:
-                    st("waiting for the offset answer (offset-pending.txt) …")
-                if i < 40:
-                    time.sleep(15)
-            val, note = ot.parse_answer(txt, sg)
-            how = "the owner: " + note
-        else:
-            how = "not asked"
-        if val is None:
-            if how == "not asked":            # 2026-11-02: camera-time places clip 1 by the camera clock itself
-                results["offset_lines"] = ["offset: automatic - clips placed by the camera clock (camera-time)"]
-                st("offset: automatic from the camera clock (camera-time)")
-            else:
-                results["offset_lines"] = [f"FLAG: {sg['text']} (gap {sg['gap']:+.0f} s) — suggested --offset "
-                                           f"{ot.fmt(sg['offset'])} NOT applied ({how}); scores may show up early/late by about that much"]
-                st("offset: not applied (" + how + ")")
+    """Put the camera-start offset into THIS folder's .json copy (never the Drive original) - only with --offset N.
+    2026-11-22 (audit A2): the offset question (offset-asked.txt / offset-pending.txt, last used 2026-10-25) was
+    removed - since 2026-11-02 camera-time places the scores by the camera clock, and --offset stays for re-applies."""
+    if a.offset is None:
+        if results.get("offset_suggestion") or ot.suggest(folder):
+            results["offset_lines"] = ["offset: automatic - clips placed by the camera clock (camera-time)"]
+            st("offset: automatic from the camera clock (camera-time)")
             save()
-            return
-    else:
         return
+    val, how = a.offset, f"--offset {ot.fmt(a.offset)}"
     try:
         j, old = ot.write_offset(folder, val)
     except Exception as e:
@@ -699,6 +718,25 @@ def resolve_offset(a, folder):
                                f"({how}; was {ot.fmt(old) if old is not None else 'none'}); the Google Drive original is untouched"]
     st("offset: " + results["offset_lines"][0][8:])
     save()
+
+
+def zoom_preview(a, folder):
+    """2026-12-08: auto_zoom framing preview (one jpg; Claude sends it, the owner answers in zoom-answer-1.txt). Own runs
+    only - run-tournament makes its own per match. In the background so the run never waits for it."""
+    if a.hold_export or a.export_only:
+        return
+    try:
+        import auto_zoom as _az, threading
+        if not _az.enabled(folder) or os.path.exists(os.path.join(folder, "_workflow", "zoom-choice.json")):
+            return
+        def _go():
+            try:
+                _az.preview(folder, 1, st)
+            except Exception as e:
+                st(f"*** framing preview failed ({e!r:.120}) - the safe framing will be used")
+        threading.Thread(target=_go, daemon=True).start()
+    except Exception as e:
+        st(f"*** framing preview not started ({e!r:.120})")
 
 
 def apply_picture_now(r, txt):
@@ -764,11 +802,13 @@ def still_mine():
 
 
 def upload_ok_text():
-    """upload-approved.txt written after this run started: 'ok' / 'yes' / 'all' / '1' (+ 'sync-ok') -> its text"""
+    """upload-approved.txt written after this run started: 'ok' / 'yes' / 'all' / '1' (+ 'sync-ok') -> its text
+    (rules shared with run-tournament in auto_upload.approved, 2026-11-22 audit B1)"""
     try:
         if os.path.exists(UP_APPROVED) and os.path.getmtime(UP_APPROVED) >= T_START - 5:
             txt = open(UP_APPROVED, encoding="utf-8").read().strip().lower()
-            if re.search(r"\b(all|ok|yes|1)\b", txt.replace("sync-ok", " ")) or txt == "sync-ok":
+            import auto_upload as _au
+            if _au.approved(txt, {1}, lone_sync_ok_means_all=True):
                 return txt
     except Exception:
         pass
@@ -776,17 +816,9 @@ def upload_ok_text():
 
 
 def sync_gate(folder, force, since):
-    """same rule as run-tournament.py sync_gate: "ok", "wait" or "held: <reason>" """
-    if force:
-        return "ok"
-    p = os.path.join(folder or "", "sync-check.txt")
-    if not os.path.exists(p):
-        return "wait" if time.time() - since < 30 * 60 else "held: the score-timing check never finished"
-    txt = open(p, encoding="utf-8", errors="replace").read()
-    if "skipped" in txt:
-        return "held: the score-timing check was skipped (" + txt.strip().splitlines()[0][12:80] + ")"
-    flags = [l for l in txt.splitlines() if l.startswith("FLAG")]
-    return ("held: " + flags[0][6:140]) if flags else "ok"
+    """the score-timing check before an automatic upload - shared code in auto_upload.py (2026-11-22 audit B1)"""
+    import auto_upload as _au
+    return _au.sync_gate(folder, force, since)
 
 
 def upload_files(export_file):
@@ -878,6 +910,24 @@ def auto_finish(r, a, folder, res):
                     st("auto-upload not used (the owner said hold) - waits for his OK")
             except Exception as e:
                 results["auto_upload_error"] = repr(e)[:200]
+        try:                                         # 2026-12-05 (Codex review): "hold" beats an explicit OK too
+            import auto_upload as _au
+            if ok and ok != "auto" and _au.held(T_START):
+                if time.time() - t_up > 3 * 3600:
+                    st("RUN DONE — EXPORT OK; upload NOT done (the owner's hold still on after 3 h)")
+                    return
+                if held_said != "hold":
+                    held_said = "hold"
+                    st("upload on hold (the owner said hold) - goes when upload-hold.txt is changed to 'released'")
+                time.sleep(30)
+                continue
+        except Exception as e:                       # can't tell whether the owner said hold -> wait and look again
+            results["hold_check_error"] = repr(e)[:200]
+            if time.time() - t_up > 3 * 3600:
+                st("RUN DONE — EXPORT OK; upload NOT done (hold check kept failing)")
+                return
+            time.sleep(30)
+            continue
         g = sync_gate(folder, bool(ok and "sync-ok" in ok), t_up) if ok else None
         if g == "ok":
             break
@@ -960,6 +1010,7 @@ def main():
     ap.add_argument("--folder"); ap.add_argument("--event"); ap.add_argument("--tavo", action="store_true")
     ap.add_argument("--hold-export", action="store_true")
     ap.add_argument("--ask-event", action="store_true")
+    ap.add_argument("--no-event-lookup", action="store_true")   # 2026-11-24: don't take the event from the web app
     ap.add_argument("--no-picture-check", action="store_true")
     ap.add_argument("--project"); ap.add_argument("--export-name")
     ap.add_argument("--live-scoreboard", action="store_true")   # 2026-10-19: skip the scoreboard pictures
@@ -975,7 +1026,21 @@ def main():
     ap.add_argument("--crash-test", action="store_true")    # 2026-11-22: zz tests only - wait for the owner to close Resolve before finish
     ap.add_argument("--other-scorer", action="store_true")  # 2026-11-22 (#13): someone else scored on their own phone
     ap.add_argument("--winner", choices=["1", "2"])          # 2026-11-22 (#8): count team N the winners, last set (time ran out) not counted
+    ap.add_argument("--no-zoom", action="store_true")      # 2026-12-08: filmed at 2x (or framing not wanted) - no auto framing
     a = ap.parse_args()
+    if a.no_zoom:
+        os.environ["AUTO_ZOOM"] = "off"
+    # tests ("zz" project) never write the YouTube text / thumbnail into the match folder
+    # (2026-10-08: a test overwrote the Northside folder's own thumbnail.jpg)
+    # 2026-10-14 test guard: a zz (test) project runs only on a zz folder, and a test run
+    # (HOME_TEST=1, set by zz-test.py) only as a zz project — never on a real match folder
+    test = (a.project or "").lower().startswith("zz") or os.environ.get("HOME_TEST") == "1"
+    if test and not (a.folder and os.path.basename(a.folder.rstrip("\\")).lower().startswith("zz")
+                     and (a.project or "").lower().startswith("zz")):
+        stop("test runs need a zz project AND a zz folder (--project \"zz …\" --folder \"…\\zz …\")")
+    if test:
+        os.environ.setdefault("PREP_OUT", OC + r"\zz-test-out")
+        os.makedirs(os.environ["PREP_OUT"], exist_ok=True)
     FORMAT_MSG = None
     global CLIP_FIX_FOLDER
     CLIP_FIX_FOLDER = a.folder
@@ -1008,22 +1073,14 @@ def main():
         st(FORMAT_MSG)
     if AGE_MSG:
         st(AGE_MSG)
-    # tests ("zz" project) never write the YouTube text / thumbnail into the match folder
-    # (2026-10-08: a test overwrote the Northside folder's own thumbnail.jpg)
-    # 2026-10-14 test guard: a zz (test) project runs only on a zz folder, and a test run
-    # (HOME_TEST=1, set by zz-test.py) only as a zz project — never on a real match folder
-    test = (a.project or "").lower().startswith("zz") or os.environ.get("HOME_TEST") == "1"
-    if test and not (a.folder and os.path.basename(a.folder.rstrip("\\")).lower().startswith("zz")
-                     and (a.project or "").lower().startswith("zz")):
-        stop("test runs need a zz project AND a zz folder (--project \"zz …\" --folder \"…\\zz …\")")
-    if test:
-        os.environ.setdefault("PREP_OUT", OC + r"\zz-test-out")
-        os.makedirs(os.environ["PREP_OUT"], exist_ok=True)
     results["args"] = vars(a)
     if not a.export_only and os.environ.get("VB_ALERT_PARENT") != "1":   # 2026-11-22 (#16): everything missing, in one go
         try:
             import preflight as _pf
-            _mi, _wa, _ln = _pf.check(tournament=False, need_card=not a.folder)
+            _mi, _wa, _ln = _pf.check(tournament=False, need_card=not a.folder, ingest=True, say=st)
+            if any("not open" in x for x in _mi):        # 2026-11-22 (#28): Claude may start Resolve itself
+                _pf.start_resolve(st)
+                _mi, _wa, _ln = _pf.check(tournament=False, need_card=not a.folder)
             st(_ln)
             if _mi:
                 stop("pre-flight: " + "; ".join(_mi))
@@ -1066,6 +1123,7 @@ def main():
             stop("card copy: " + tail[9:])
         folder = tail.split(" — ")[-1].strip()
         st("copy ok: " + folder)
+        zoom_preview(a, folder)                      # 2026-12-08: framing preview for the owner (auto_zoom)
         CLIP_FIX_FOLDER = folder                     # 2026-11-22: was only set for --folder runs (clip-fix + sync line in the summary)
         if a.two_sets or a.winner:                   # 2026-11-22 (#9): was silently skipped when the run copied the card itself
             st(apply_format(folder, a))
@@ -1079,6 +1137,9 @@ def main():
         clips = sorted(glob.glob(os.path.join(folder, "DJI_*.MP4")))
         if clips:
             make_picture_check(clips[0] if len(clips) == 1 else max(clips[:2], key=os.path.getsize))
+
+    if a.folder:
+        zoom_preview(a, folder)                      # 2026-12-08: --folder runs (the copy branch above does its own)
 
     # 1b. camera-start offset into this match folder's .json copy (2026-10-14)
     if a.offset is None and not results.get("offset_suggestion"):
@@ -1141,6 +1202,27 @@ def main():
         time.sleep(30)
     r = connect()
 
+    # 2a'. 2026-11-24: no --event -> the event typed on the parents' web app for this day and these teams
+    #      (event_lookup.py, read only; no internet / nothing found = as before). --event always wins.
+    if not a.event and not a.no_event_lookup:
+        found_ = None
+        try:
+            import glob as _gl
+            from event_lookup import lookup as _lookup, full_name as _full
+            js_ = [x for x in _gl.glob(os.path.join(folder, "*.json"))]
+            d_ = json.load(open(js_[0], encoding="utf-8")) if len(js_) == 1 else {}
+            if d_.get("date") and d_.get("team1"):
+                found_ = _lookup(d_["date"], d_["team1"], d_.get("team2") or "")
+        except Exception as e:
+            results["event_lookup_error"] = repr(e)
+        if found_:
+            a.event = _full(found_)
+            results["event_source"] = "web app (" + (found_.get("from") or "") + ")"
+            st("event from the web app: " + a.event)
+        else:
+            results["event_source"] = "none found on the web app"
+            st("event: none found on the web app" + (" - asking" if a.ask_event else ""))
+
     # 2b. event name the owner gave after the start (2026-10-08)
     if a.ask_event and not a.event:
         for i in range(40):
@@ -1161,7 +1243,8 @@ def main():
         pm = r.GetProjectManager()
         cur = pm.GetCurrentProject()
         if not cur or cur.GetName() != a.project:
-            pm.SaveProject()
+            if cur and not cur.GetName().lower().startswith("untitled project"):   # 2026-11-22: no name box on a fresh Resolve
+                pm.SaveProject()
             if not pm.LoadProject(a.project):
                 stop(f"--export-only: couldn't open project {a.project!r}")
         st(f"export only: {a.project}")
@@ -1201,6 +1284,16 @@ def main():
         st("sync check: started in the background (sync-check.txt)")
     except Exception as e:
         st(f"sync check: not started ({e!r})")
+    try:                                      # 2026-11-22: automatic brightness per match - before the review stills
+        import auto_bright as _ab
+        ab_ = _ab.run(folder)
+        if ab_:
+            results["auto_bright"] = ab_
+            if ab_.get("stops"):
+                ab_["applied"] = apply_bright(r, ab_["slope"], ab_["power"])
+            st(ab_["line"] + (f" - {ab_['applied']}" if ab_.get("applied") else "") + (f" ({ab_['secs']} s)" if ab_.get("secs") else ""))
+    except Exception as e:
+        st(f"brightness: as filmed (auto brightness failed: {e!r:.120})")
     try:                                      # 2026-11-02: per-clip picture fix right after setup (preview shows it)
         cf_ = apply_clip_fix(r)
         if cf_:
@@ -1370,6 +1463,15 @@ def main():
             stop("picture tweak didn't apply — " + repr(e)[:150])
         st("picture: " + results["picture"])
         save()
+    else:                                            # 2026-12-08: no picture question - the auto framing still applies
+        try:
+            import auto_zoom as _az
+            if _az.enabled(folder):
+                results["picture"] = apply_picture(r, ("option 1: as filmed",) + PIC_OPTIONS[1][1:] + ("top",))
+                st("picture: " + results["picture"])
+                save()
+        except Exception as e:
+            st(f"*** framing not applied ({e!r:.120})")
 
     export_tail(r, a, folder)
 
