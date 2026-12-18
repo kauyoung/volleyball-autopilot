@@ -2,11 +2,11 @@
 // The page itself: try the internet first (so a new version shows up right away), but give up after
 // 3 seconds and use the copy kept on the phone. Logo, icons and font: the kept copy, refreshed now and then.
 // Uploads to Google Drive never go through here.
-const CACHE = 'vbap-v1';   // change the number when the logo, icons or font change
-const PAGE = './';
-const FILES = ['./', 'favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
+const CACHE = 'vbap-v2';   // change the number when the logo, icons or font change
+const PAGE = 'volleyball-scorekeeper.html';
+const FILES = [PAGE, 'favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png',
                'inter-latin.woff2', 'manifest.webmanifest'];
-const KEPT_PATHS = new Set(FILES.filter(f => f !== './').map(f => new URL(f, self.registration.scope).pathname));
+const KEPT_PATHS = new Set(FILES.filter(f => f !== PAGE).map(f => new URL(f, self.registration.scope).pathname));
 
 self.addEventListener('install', e => {
   // one by one, so a single missing file can't stop the rest from being kept

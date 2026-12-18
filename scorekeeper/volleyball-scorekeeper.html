@@ -2,16 +2,30 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#F4F5F7">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#E9ECF1">
 <title>Scorekeeper · Volleyball Autopilot</title>
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<meta name="description" content="Keep score courtside and save a match file for your video.">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Scorekeeper">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Scorekeeper">
+<!-- 2026-12-17: Home Screen launch images, plain page colour (the opening animation brings the icon in) -->
+<link rel="apple-touch-startup-image" href="launch/launch-1320x2868.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- 16 Pro Max, 17 Pro Max -->
+<link rel="apple-touch-startup-image" href="launch/launch-1206x2622.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- 16 Pro, 17, 17 Pro -->
+<link rel="apple-touch-startup-image" href="launch/launch-1260x2736.png" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- Air -->
+<link rel="apple-touch-startup-image" href="launch/launch-1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- 14 Pro Max, 15 Plus/Pro Max, 16 Plus -->
+<link rel="apple-touch-startup-image" href="launch/launch-1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- 14 Pro, 15, 15 Pro, 16, 16e -->
+<link rel="apple-touch-startup-image" href="launch/launch-1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- 12/13 Pro Max, 14 Plus -->
+<link rel="apple-touch-startup-image" href="launch/launch-1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- 12, 12 Pro, 13, 13 Pro, 14 -->
+<link rel="apple-touch-startup-image" href="launch/launch-1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- X, XS, 11 Pro, 12 mini, 13 mini -->
+<link rel="apple-touch-startup-image" href="launch/launch-1242x2688.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">   <!-- XS Max, 11 Pro Max -->
+<link rel="apple-touch-startup-image" href="launch/launch-828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">   <!-- XR, 11 -->
+<link rel="apple-touch-startup-image" href="launch/launch-750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">   <!-- SE 2nd/3rd gen, 8 -->
 <link rel="preload" href="inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   /* One set of styles (2026-11-04 cleanup: the original look and the "polish layer" merged; nothing changes on screen). */
@@ -23,74 +37,91 @@
        small blue text on white uses a deeper shade of the same hue. */
     --opp: #6BBDFF; --opp-2: #4AA6F2;
     --accent-dim: rgba(107,189,255,0.20);
-    --accent-text: #1B6FB5;
+    --accent-text: #1A69AC;   /* 2026-11-29: the parents' page colours */
     --on-blue: #0B2540;
     --team1: #2F9E44; --team1-2: #237A34;          /* our team: green */
-    --green: #22A447; --green-2: #1B8A3B;
-    --green-dim: rgba(52,199,89,0.12);
-    --green-text: #177A33;
+    --green: #2F9E44; --green-2: #237A34;   /* = --team1 / --team1-2 (shared set 2026-12-17) */
+    --green-dim: rgba(34,164,71,0.10);
+    --green-text: #157A34;
     --amber-dim: rgba(255,159,10,0.14);
     --amber-text: #8A5200;
     --red: #FF3B30;
-    --bg: #F4F5F7;
+    --bg: #E9ECF1;
     --surface: #FFFFFF;
-    --line: rgba(15,23,42,0.08);
+    --line: rgba(15,23,42,0.09);
     --ink: #0F172A;
-    --label: #0F172A; --label-2: #334155; --label-3: #64748B; --label-4: #94A3B8;
-    --r-lg: 20px; --r-md: 14px; --r-sm: 12px;
+    --label: #0F172A; --label-2: #334155; --label-3: #566479; --label-4: #687789;
+    --r-lg: 18px; --r-md: 14px; --r-sm: 12px;
+    --surface-2: #DCE1E8;   /* one tone down from the page: quiet buttons, format tiles */
+    --go: #237A34;          /* GO buttons = the deep team green (white text 5.4:1) */
+    --ring: 0 0 0 1px rgba(15,23,42,0.06);
     --s1: 8px; --s2: 16px; --s3: 24px; --s4: 32px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  /* 2026-11-09 (the owner): no long-press text highlight / copy menu, no double-tap zoom (typing fields stay normal) */
+  /* 2026-11-09: no long-press text highlight / copy menu, no double-tap zoom (typing fields stay normal) */
   html, body, button, a, [role="button"] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
   input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
-  html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+         -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
+  body { overscroll-behavior: none; }
   body {
     margin: 0;
-    padding: 12px var(--s2) 130px;   /* bottom: room for the UNDO bar */
+    padding: 12px var(--s2) calc(16px + env(safe-area-inset-bottom));   /* the UNDO bar takes its own space (2026-12-17) */
     font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
     font-feature-settings: "cv11" 1; letter-spacing: -0.006em;
     background: var(--bg);
     color: var(--label);
-    min-height: 100vh;
+    min-height: 100vh; min-height: 100dvh;
   }
   .wrap { max-width: 460px; margin: 0 auto; }
+  /* in-game screens: every pixel for the score (header only on setup, ready, restore, done) */
+  body:has(#stPlay:not([hidden])) .appbar, body:has(#stSetBreak:not([hidden])) .appbar,
+  body:has(#stResume:not([hidden])) .appbar, body:has(#stMatchOver:not([hidden])) .appbar { display: none; }
+  body:has(#stPlay:not([hidden])), body:has(#stSetBreak:not([hidden])),
+  body:has(#stResume:not([hidden])), body:has(#stMatchOver:not([hidden])) { padding-top: calc(14px + env(safe-area-inset-top)); }
+  /* 2026-12-18: in the Home Screen app (not Safari), iOS 26 blurs whatever sits just under the status bar, and the header
+     sat inside that blur (design review's screenshot). 24px more room on top there only, the parents' page fix (live.html, 2026-11-26). */
+  html.app body { padding-top: calc(36px + env(safe-area-inset-top)); }
+  html.app body:has(#stPlay:not([hidden])), html.app body:has(#stSetBreak:not([hidden])),
+  html.app body:has(#stResume:not([hidden])), html.app body:has(#stMatchOver:not([hidden])) { padding-top: calc(38px + env(safe-area-inset-top)); }
   [hidden] { display: none !important; }
 
   /* App bar: logo + name */
-  .appbar { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 2px 0 18px; }
-  .appbar .brand { display: flex; align-items: center; gap: 8px; }
-  .appbar .mark { width: 28px; height: 28px; display: block; flex: none; }
-  .appbar h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.024em; margin: 0; color: var(--ink); }
+  /* 2026-11-23: left-aligned like the parents' page: logo, then the title with "Scorekeeper" under it */
+  .appbar { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 2px 0 18px; padding-left: 20px; }
+  /* 2026-12-18 (design review): one line, ball + "Volleyball Autopilot" (no "Scorekeeper" under it), the ball sized to the title */
+  .appbar .brand { display: flex; align-items: center; gap: 9px; }
+  .appbar .mark { width: 30px; height: 30px; display: block; flex: none; transform: translateY(-0.5px); }   /* ball centred on the capitals (measured) */
+  .appbar .titles { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+  .appbar h1 { font-size: 23px; line-height: 28px; font-weight: 700; letter-spacing: -0.024em; margin: 0; color: var(--ink); }
   .appbar h1 .ap { color: var(--accent-text); }
-  .appbar .sub { margin: 0; font-size: 13px; color: var(--label-2); text-align: center; }
+  .appbar .sub { margin: 0; font-size: 14px; line-height: 18px; color: var(--label-3); text-align: left; }
 
   .card {
     background: var(--surface);
     border-radius: var(--r-lg);
-    border: 1px solid var(--line);
     padding: var(--s3);
-    box-shadow: 0 1px 2px rgba(15,23,42,0.04), 0 8px 24px rgba(15,23,42,0.05);
+    box-shadow: var(--ring), 0 1px 2px rgba(15,23,42,0.04), 0 8px 24px rgba(15,23,42,0.05);
   }
   .card + .card { margin-top: var(--s2); }
   .field label, .section-header {
     font-size: 12px; font-weight: 700; color: var(--label-3);
-    letter-spacing: 0.06em; text-transform: uppercase;
+    letter-spacing: 0.08em; text-transform: uppercase;
   }
   .section-header { margin: var(--s3) 4px var(--s1); }
 
   /* Big friendly step headings */
-  .step-title { font-size: 24px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; margin: 0 0 var(--s1); color: var(--ink); }
-  .step-sub   { font-size: 16px; line-height: 1.45; color: var(--label-3); margin: 0 0 var(--s3); }
+  .step-title { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; margin: 0 0 var(--s1); color: var(--ink); }
+  .step-sub   { font-size: 16px; line-height: 1.45; color: var(--label-3); margin: 0 0 var(--s3); text-wrap: pretty; }
   .steps { list-style: none; padding: 0; margin: 0 0 var(--s3); }
   .steps li {
     display: flex; gap: 14px; align-items: flex-start;
-    font-size: 17px; line-height: 1.4; font-weight: 500; color: var(--label-2);
+    font-size: 17px; line-height: 1.4; font-weight: 500; color: var(--label-2); text-wrap: pretty;
     padding: 12px 0; border-bottom: 1px solid var(--line);
   }
   .steps li:last-child { border-bottom: none; }
   .steps .num {
-    flex: 0 0 28px; height: 28px; margin-top: 1px; border-radius: 50%;
+    flex: 0 0 28px; height: 28px; margin-top: -2px; border-radius: 50%;   /* centred on the first text line: (17 x 1.4 - 28) / 2 (2026-12-17) */
     background: var(--ink); color: #fff;
     display: flex; align-items: center; justify-content: center;
     font-weight: 700; font-size: 14px;
@@ -99,68 +130,80 @@
   /* Form */
   .field + .field { margin-top: var(--s3); }
   .field label { display: block; margin-bottom: var(--s1); }
+  /* 2026-12-18 (design review): form labels in sentence case, like the parents' Add event form ("Our team", not "OUR TEAM");
+     list headings (.section-header) keep their small capitals */
+  .field label { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--label-2); }
   .field input {
     width: 100%; min-height: 54px;
-    background: #F8FAFC; border: 1px solid var(--line); border-radius: var(--r-sm);
+    background: #fff; border: none; box-shadow: inset 0 0 0 1px rgba(15,23,42,0.14); border-radius: var(--r-sm);
     padding: 12px 16px; color: var(--label);
-    font-size: 18px; font-weight: 600; font-family: inherit; letter-spacing: -0.02em;
+    font-size: 17px; font-weight: 600; font-family: inherit; letter-spacing: -0.02em;
   }
   .field input::placeholder { color: var(--label-4); font-weight: 400; }
-  .field input:focus { outline: none; border-color: var(--opp-2); box-shadow: 0 0 0 4px rgba(107,189,255,0.25); background: #fff; }
-  .field-note { font-size: 14px; line-height: 1.45; color: var(--label-3); margin-top: var(--s1); }
+  .field input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--opp-2), 0 0 0 4px rgba(107,189,255,0.25); }
+  .field-note { font-size: 13px; line-height: 1.45; color: var(--label-3); margin-top: var(--s1); }
   .field-note.warn { color: var(--amber-text); font-weight: 600; }
   /* Match format picker: 2 columns so the whole setup screen fits on a phone */
   .fmt { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s1); }
   .fmt button {
     position: relative; text-align: left; min-height: 60px; padding: 9px 12px; border-radius: var(--r-sm);
-    background: #F8FAFC; color: var(--ink); border: 1px solid var(--line);
+    background: #F1F3F6; color: var(--ink); border: none;
     font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2;
   }
-  .fmt button small { display: block; font-size: 14px; font-weight: 500; color: var(--label-3); margin-top: 2px; }
-  .fmt button.on { border-color: var(--opp-2); background: rgba(107,189,255,0.12); box-shadow: 0 0 0 1px var(--opp-2) inset; }
+  .fmt button small { display: block; font-size: 13px; font-weight: 500; color: var(--label-3); margin-top: 2px; }
+  .fmt button.on { background: rgba(107,189,255,0.14); box-shadow: 0 0 0 1.5px var(--opp-2) inset; }
   .fmt button.on::after { content: ""; position: absolute; right: 10px; top: 10px; width: 18px; height: 18px; border-radius: 50%;
     background: var(--opp-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; }
-  .fmt-note { font-size: 14px; line-height: 1.4; color: var(--label-3); margin-top: var(--s1); min-height: 2.8em; }
+  .fmt-note { font-size: 13px; line-height: 1.4; color: var(--label-3); margin-top: var(--s1); min-height: 2.8em; }
   /* compact setup screen */
   #stSetup .card { padding: 18px; }
-  #stSetup .step-title { font-size: 22px; margin-bottom: 10px; }
+  #stSetup .step-title { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* "Who's playing?": screen readers only */
   #stSetup .field + .field { margin-top: 14px; }
   #stSetup .field label { margin-bottom: 6px; }
   #stSetup .field input { min-height: 48px; padding: 10px 14px; }
   #stSetup .field-note { font-size: 13px; margin-top: 6px; }
   #stSetup .setup-go { position: sticky; bottom: calc(10px + env(safe-area-inset-bottom)); margin-top: 12px; }
-  #stSetup .setup-go .btn { min-height: 62px; box-shadow: 0 6px 20px rgba(0,0,0,0.12); }
+  #stSetup .setup-go .btn { min-height: 62px; }   /* 2026-12-17 polish: solid, no glow */
+  /* 2026-11-24 polish: the page scrolls cleanly under the Next button (a fade of the page colour behind it), and Next
+     is solid black like Start and Finish (2026-12-17, design review: was the brand blue) */
+  #stSetup .setup-go { margin: 0 -16px; padding: 22px 16px calc(10px + env(safe-area-inset-bottom)); bottom: 0;
+                       background: linear-gradient(to bottom, rgba(233,236,241,0), var(--bg) 22px); z-index: 2; }
   /* big buttons standing on their own (not inside a box) are as round as the boxes */
-  #stSetup .setup-go .btn, #stReady > .stack .btn, #stResume > .stack .btn, #stDone > .stack .btn { border-radius: var(--r-lg); }
+  #stSetup .setup-go .btn, #stReady > .stack .btn, #stResume > .stack .btn, #stDone > .stack .btn { border-radius: 999px; }
 
   /* Buttons */
   button { font-family: inherit; -webkit-appearance: none; appearance: none; border: none; cursor: pointer; }
-  button:active:not(:disabled) { transform: scale(0.975); }
+  button:active:not(:disabled) { transform: scale(0.96); }
   button:disabled { cursor: not-allowed; opacity: 0.45; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
   .btn {
-    width: 100%; min-height: 60px; border-radius: var(--r-md);
-    font-size: 19px; font-weight: 700; letter-spacing: -0.015em;
-    transition: transform 120ms cubic-bezier(0.4,0,0.2,1), opacity 180ms ease, background 180ms ease;
+    width: 100%; min-height: 56px; border-radius: 999px;
+    font-size: 20px; font-weight: 700; letter-spacing: -0.015em;
+    transition: transform 150ms ease, background-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
   }
-  .btn-big { min-height: 76px; font-size: 22px; }
-  .btn-go   { background: linear-gradient(180deg, var(--green), var(--green-2)); color: #fff;
-              box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 6px 16px rgba(34,164,71,0.28); }
-  .btn-dark { background: var(--ink); color: #fff; box-shadow: 0 6px 16px rgba(15,23,42,0.18); }
+  .btn:disabled { opacity: 1; background: #E3E7EC; color: var(--label-4); box-shadow: none; }
+  .btn-big { min-height: 64px; font-size: 20px; }
+  .btn-go   { background: var(--ink); color: #fff;
+              box-shadow: 0 1px 2px rgba(15,23,42,0.12), 0 10px 24px -12px rgba(15,23,42,0.5); }
+  .btn-dark { background: var(--ink); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 1px 2px rgba(15,23,42,0.12), 0 8px 18px -8px rgba(15,23,42,0.45); }
   .btn-plain {
-    background: var(--surface); color: var(--ink); border: 1px solid var(--line);
-    box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+    background: var(--surface-2); color: var(--ink);
+    box-shadow: none;
     font-weight: 700; font-size: 17px; min-height: 54px;
   }
   .btn-plain.danger { color: var(--red); }
+  .btn-plain.ws-textlink:not(.armed) { background: none; font-size: 16px; font-weight: 600; min-height: 48px; }
   /* One-tap time-out (the video skips the dead time automatically); 2nd tap = "Time-out over" */
-  .timeout-btn { width: 100%; margin-top: 14px; min-height: 64px; display: flex; align-items: center; justify-content: center; gap: 10px;
-    background: #fff; color: var(--ink); border: 1.5px solid rgba(15,23,42,0.14); border-radius: var(--r-md);
-    box-shadow: 0 1px 2px rgba(15,23,42,0.04); font-weight: 700; font-size: 17px; }
+  .timeout-btn { width: 100%; margin-top: 14px; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 10px;
+    background: var(--surface-2); color: var(--ink); border: none; border-radius: 999px;
+    box-shadow: none; font-weight: 700; font-size: 17px; }
   .timeout-btn .ico { flex-shrink: 0; }
+  .next-hint { margin: 10px 0 0; min-height: 1.35em; text-align: center; font-size: 15px; line-height: 1.35; color: var(--label-3); }
+  .next-hint:empty { visibility: hidden; }
   #timeoutLabel { display: inline-flex; align-items: center; gap: 8px; }
   .timeout-btn .to-sub { display: none; font-size: 13px; font-weight: 600; opacity: 0.8; }
-  .timeout-btn.on { background: linear-gradient(180deg, #FFB020, #F59E0B); color: #1D1400; border: 2px solid #E08E00;
-                    flex-direction: column; gap: 2px; box-shadow: 0 6px 16px rgba(245,158,11,0.3); }
+  .timeout-btn.on { background: #F5A524; color: #1D1400;
+                    flex-direction: column; gap: 2px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 8px 18px -8px rgba(245,158,11,0.7); }
   .timeout-btn.on .to-sub { display: block; }
   .btn.armed { background: var(--amber-dim); color: var(--amber-text); box-shadow: inset 0 0 0 2px currentColor; }
   .btn-link {
@@ -168,9 +211,12 @@
     padding: 12px; width: 100%;
   }
   .pulse { animation: goPulse 1.8s ease-in-out infinite; }
-  @keyframes goPulse { 0%,100% { box-shadow: 0 6px 16px rgba(34,164,71,0.28), 0 0 0 0 rgba(34,164,71,0.45); }
-                       50% { box-shadow: 0 6px 16px rgba(34,164,71,0.28), 0 0 0 10px rgba(34,164,71,0); } }
-  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+  /* the waiting cue stays, in ink: a soft ring breathes out from the black pill (no green dot: design review, 2026-12-17) */
+  @keyframes goPulse { 0%,100% { box-shadow: 0 1px 2px rgba(15,23,42,0.12), 0 10px 24px -12px rgba(15,23,42,0.5), 0 0 0 0 rgba(15,23,42,0.22); }
+                       50% { box-shadow: 0 1px 2px rgba(15,23,42,0.12), 0 10px 24px -12px rgba(15,23,42,0.5), 0 0 0 8px rgba(15,23,42,0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse { animation: none; }
+  }
   .stack > * + * { margin-top: 12px; }
 
   /* Status + match clock (rounded rectangles of the same height) */
@@ -180,31 +226,47 @@
   .pill {
     position: relative; display: inline-block; white-space: nowrap;
     font-size: 14px; font-weight: 700; line-height: 20px; letter-spacing: 0; color: var(--label-3);
-    background: var(--surface); padding: 7px 12px 7px 29px; border-radius: 10px;
+    background: var(--surface); padding: 6px 13px 6px 27px; border-radius: 999px;
   }
   .pill::before {
-    content: ""; position: absolute; left: 12px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px;
+    content: ""; position: absolute; left: 12px; top: 50%; width: 8px; height: 8px; margin-top: -4px;
     border-radius: 50%; background: currentColor;
   }
   .pill.live { color: #157A34; background: rgba(34,164,71,0.10); box-shadow: 0 0 0 1px rgba(34,164,71,0.18) inset; }
   .pill.stopped { color: var(--amber-text); background: var(--amber-dim); box-shadow: 0 0 0 1px rgba(255,159,10,0.25) inset; }
   .pill.live::before { animation: blink 1.8s ease-in-out infinite; }
   @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-  .timer { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--label-3); font-variant-numeric: tabular-nums;
-           background: #fff; border: 1px solid var(--line); padding: 7px 12px; border-radius: 10px; }
+  .timer { font-size: 15px; font-weight: 600; line-height: 20px; color: var(--label-3); font-variant-numeric: tabular-nums;
+           padding: 6px 2px; }
 
   /* Working screens line up on the left edge; set over + match over are centred */
   .set-head { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 2px 14px; }
   .set-head .t { font-size: 17px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); }
   .set-head .s { font-size: 15px; font-weight: 600; color: var(--label-2); }
 
+  /* 2026-12-17: a new screen arrives with a short fade-and-rise (ease-out, 220 ms) */
+  section.enter { animation: stageIn 220ms cubic-bezier(0.32, 0.72, 0, 1); }
+  @keyframes stageIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { section.enter { animation: none; } }
+  /* 2026-12-17: on the done screen, sending / sent is one quiet line, not a tinted box (problems keep their amber box) */
+  #driveStatus.info, #driveStatus.done { background: none; justify-content: center; text-align: center; padding: 4px 0; font-size: 15px; font-weight: 600; letter-spacing: 0; }
+  #driveStatus.info { color: var(--label-3); }
   /* Banner */
   .banner {
     display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
     border-radius: var(--r-md); padding: 14px 18px; margin-bottom: var(--s2);
     font-size: 17px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.3;
   }
-  #statusBanner { justify-content: center; text-align: center; margin-bottom: 14px; }
+  /* 2026-11-30: SET POINT / Deuce take the place of the "Set 1 · First to 25" line instead of pushing the score
+     buttons down. Before, the buttons jumped ~63 px at set point (and up and down at every deuce rally), so a quick
+     tap meant for the other team could land on ours. One fixed-height slot; the banner covers the line. */
+  .head-slot { display: grid; min-height: 36px; margin: 2px 2px 10px; }
+  .head-slot > * { grid-area: 1 / 1; align-self: center; }
+  .head-slot .set-head { margin: 0; }
+  #statusBanner { justify-content: center; text-align: center; margin: 0; min-height: 36px; padding: 0 14px;
+                  font-size: 16px; white-space: nowrap; overflow: hidden; }
+  #statusBanner > span { overflow: hidden; text-overflow: ellipsis; }
+  #stPlay:has(#statusBanner:not([hidden])) .set-head { visibility: hidden; }
   .banner.info { background: var(--accent-dim); color: var(--accent-text); }
   .banner.warn { background: var(--amber-dim); color: var(--amber-text); }
   .banner.done { background: var(--green-dim); color: var(--green-text); }
@@ -220,59 +282,85 @@
   /* The two giant team buttons */
   .team-btn {
     width: 100%; display: flex; align-items: center; justify-content: space-between;
-    border-radius: 22px; padding: 18px 22px; color: #fff; text-align: left;
-    min-height: 148px; position: relative; overflow: hidden;
-    box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 10px 24px rgba(15,23,42,0.12);
-    transition: transform 100ms ease, filter 150ms ease;
+    border-radius: var(--r-lg); padding: 18px 22px; color: #fff; text-align: left;
+    min-height: clamp(148px, 24dvh, 210px); position: relative; overflow: hidden; isolation: isolate;   /* taller cards use the room the header left */
+    box-shadow: 0 0 0 1px rgba(15,23,42,0.06), 0 1px 2px rgba(15,23,42,0.06);   /* flat: no sheen, no glow (2026-12-17) */
+    transition: transform 120ms ease, filter 150ms ease;
   }
+  .team-btn:active:not(:disabled) { transform: scale(0.98); }
   .team-btn + .team-btn { margin-top: 14px; }
-  .team-btn.t1 { background: linear-gradient(160deg, var(--team1) 0%, var(--team1-2) 100%); }
-  .team-btn.t2 { background: linear-gradient(160deg, var(--opp) 0%, var(--opp-2) 100%); color: var(--on-blue); }
+  /* flat team colour + a faint top sheen; shadow tinted with the team's own colour */
+  .team-btn.t1 { --tint: rgba(35,122,52,0.55); background: var(--team1); }
+  .team-btn.t2 { --tint: rgba(46,140,220,0.55); background: var(--opp); color: var(--on-blue); }
   .team-btn .who { min-width: 0; }
-  .team-btn .name { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15;
+  .team-btn .name { font-size: clamp(18px, 5.7vw, 22px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.15;
                     overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .team-btn .sets { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.9; margin-top: 8px;
-                    background: rgba(255,255,255,0.18); display: inline-block; padding: 4px 10px; border-radius: 8px; }
-  .team-btn.t2 .sets { background: rgba(255,255,255,0.35); }
-  .team-btn .score { font-size: 88px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.05em; line-height: 1; margin-left: 12px; }
+  .team-btn .sets { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-top: 10px;
+                    background: rgba(255,255,255,0.18); display: inline-block; padding: 4px 10px; border-radius: 999px; line-height: 16px; }
+  .team-btn.t2 .sets { background: rgba(11,37,64,0.10); }
+  .team-btn .score { font-size: clamp(72px, 24.6vw, 96px); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; line-height: 0.9; margin-left: 12px; }
   .team-btn.flash::after {
-    content: ""; position: absolute; inset: 0; background: rgba(255,255,255,0.55);
-    animation: flash 380ms ease-out forwards;
+    content: ""; position: absolute; inset: 0; background: rgba(255,255,255,0.18); pointer-events: none;
+    animation: flash 260ms ease-out forwards;
   }
   @keyframes flash { from { opacity: 1; } to { opacity: 0; } }
-  .score.pop { animation: pop 320ms ease-out; }
-  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
+  /* Score digits roll like a scoreboard (2026-12-17): only the digit that changes moves,
+     up for a point, down for an undo. Each digit sits in a fixed tabular cell. */
+  .team-btn .score { display: inline-flex; justify-content: flex-end; }
+  .dg { position: relative; display: inline-block; }
+  .dg > i { display: inline-block; font-style: normal; }
+  .dg > i.out { position: absolute; left: 0; top: 0; }
+
+  /* Sets won as dots, like a TV scoreboard (formats with a fixed number of sets) */
+  .setdots { display: none; align-items: center; gap: 9px; margin-top: 12px; }
+  .setdots .lbl { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-right: 2px; }
+  .setdots .d { width: 15px; height: 15px; border-radius: 50%; box-shadow: inset 0 0 0 2px currentColor; opacity: 0.45;
+                transition: opacity 200ms ease, background-color 200ms ease; }
+  .setdots .d.on { background: currentColor; opacity: 1; }
+  /* 2026-12-17: the dot for a set just won fills with a small pop, once, after the screen has arrived */
+  .setdots .d.pop { animation: dotPop 420ms cubic-bezier(0.34, 1.4, 0.64, 1) 240ms backwards; }
+  @keyframes dotPop { from { transform: scale(0.4); background: transparent; } to { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .setdots .d.pop { animation: none; } }
+  #stPlay.dots .setdots { display: inline-flex; }
+  /* 2026-12-18 (Codex review): hidden from sight but still read out by VoiceOver, since the dots are aria-hidden */
+  #stPlay.dots .team-btn .sets { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
   .team-btn:disabled { filter: grayscale(0.7); opacity: 0.55; }
 
-  /* UNDO bar */
+  /* UNDO bar (2026-12-17): sits in the page under the buttons instead of floating over them,
+     so it never covers anything (on a short phone it may need a small scroll). Hidden = no space. */
   .snack {
-    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom));
-    transform: translateX(-50%) translateY(30px);
-    width: min(94vw, 460px);
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    background: rgba(15,23,42,0.92); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-    color: #fff; border-radius: 18px; padding: 10px 10px 10px 18px;
-    font-size: 15px; font-weight: 600; box-shadow: 0 12px 32px rgba(15,23,42,0.28);
-    opacity: 0; pointer-events: none; transition: opacity 180ms ease, transform 180ms ease; z-index: 60;
+    position: relative;
+    width: 100%; max-width: 460px; margin: 16px auto 0;
+    display: none; align-items: center; justify-content: space-between; gap: 12px;
+    background: var(--surface); color: var(--ink); border-radius: 999px; padding: 8px 8px 8px 22px;
+    font-size: 15px; font-weight: 600; line-height: 1.3;
+    box-shadow: 0 0 0 1px rgba(15,23,42,0.08), 0 1px 2px rgba(15,23,42,0.04), 0 10px 24px -8px rgba(15,23,42,0.18);
+    z-index: 60;
   }
-  .snack.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
-  .snack button { background: #fff; color: var(--ink); font-weight: 800; font-size: 16px; letter-spacing: 0.02em;
-                  border-radius: 12px; min-height: 46px; padding: 0 20px; flex-shrink: 0; }
+  .snack.show { display: flex; animation: snackIn 180ms ease; }
+  @keyframes snackIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  .snack button { background: var(--ink); color: #fff; font-weight: 800; font-size: 15px; letter-spacing: 0.06em;
+                  border-radius: 999px; min-height: 44px; padding: 0 20px; flex-shrink: 0; }
 
   /* Message toast */
   .toast {
     position: fixed; left: 50%; top: calc(16px + env(safe-area-inset-top));
     transform: translateX(-50%) translateY(-20px);
-    width: min(92vw, 440px); padding: 14px 18px; border-radius: 14px;
-    background: #fff; color: var(--ink); border-left: 4px solid #F59E0B;
-    box-shadow: 0 12px 32px rgba(15,23,42,0.16), 0 0 0 1px var(--line);
+    width: min(92vw, 440px); padding: 14px 18px 14px 36px; border-radius: 16px;
+    background: #fff; color: var(--ink);
+    box-shadow: 0 0 0 1px rgba(15,23,42,0.08), 0 12px 28px -8px rgba(15,23,42,0.22);
     font-size: 16px; font-weight: 600; line-height: 1.3;
     opacity: 0; pointer-events: none; transition: opacity 180ms ease, transform 180ms ease; z-index: 70;
   }
+  .toast::before { content: ""; position: absolute; left: 17px; top: 21px; width: 8px; height: 8px; border-radius: 50%; background: #F59E0B; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
   /* Result / summary rows */
-  .result-big { text-align: center; font-size: 34px; font-weight: 800; letter-spacing: -0.03em; margin: var(--s1) 0; color: var(--ink); }
+  .ws-label { margin: 4px 0 0; text-align: center; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--label-3); }
+  #stSetBreak .result-big { font-size: 80px; letter-spacing: -0.04em; margin: 8px 0 6px; }
+  #stSetBreak #breakWho { font-size: 17px; font-weight: 600; color: var(--ink); margin-bottom: 28px; }
+  .result-big { text-align: center; font-size: 56px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; margin: 6px 0 10px; color: var(--ink); }
+  #moTitle { font-size: 28px; }
   .list-row {
     display: flex; justify-content: space-between; align-items: center; gap: var(--s2);
     padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 16px;
@@ -280,7 +368,7 @@
   .list-row:last-child { border-bottom: none; }
   .list-row .l { color: var(--label-3); font-weight: 600; }
   .list-row .r { font-weight: 700; }
-  .log { max-height: 220px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .log { max-height: 220px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
   .empty-state { text-align: center; padding: var(--s2) 0; color: var(--label-4); font-size: 15px; }
 
   /* "Something went wrong?" / "Scores didn't send?" drawers (links centred) */
@@ -292,16 +380,46 @@
   }
   details.more > summary::-webkit-details-marker { display: none; }
   details.more > summary::after { content: " ›"; }
+  #readyBack::before { content: "‹ "; }   /* 2026-12-17: reads as a way back, not a label */
   details.more[open] > summary { margin-bottom: var(--s2); }
   .more-note { font-size: 13px; line-height: 1.45; color: var(--label-3); margin: 6px 4px 0; }
   #playMore .more-note, #playMore .section-header { text-align: center; }
   /* helpers for a first-time scorekeeper */
-  .note-sm { font-size: 15px; line-height: 1.45; color: var(--label-2); margin: 0 0 var(--s2); }
-  .question { font-size: 19px; font-weight: 800; text-align: center; margin: var(--s2) 0 12px; color: var(--ink); }
+  .note-sm { font-size: 15px; line-height: 1.45; color: var(--label-2); margin: 0 0 var(--s2); text-wrap: pretty; }
+  .question { font-size: 20px; font-weight: 800; text-wrap: balance; text-align: center; margin: var(--s2) 0 12px; color: var(--ink); }
+  /* Match over (2026-12-17): the winner's colour fills the top of the card, every set's score
+     sits under the result, and the 30 s countdown drains a ring like a shot clock. */
+  .mo-hero { margin: calc(-1 * var(--s3)) calc(-1 * var(--s3)) var(--s2); padding: 26px var(--s3) 22px;
+             border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--surface-2); color: var(--ink); }
+  .mo-hero.w1 { background: var(--team1-2); color: #fff; }   /* darker green: white text >= 4.5:1 */
+  .mo-hero.w2 { background: var(--opp); color: var(--on-blue); }
+  .mo-hero #moHead { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: inherit; opacity: 0.85; }
+  .mo-hero #moTitle, .mo-hero #moScore { color: inherit; }
+  .mo-hero #moTitle { margin-bottom: 4px; }
+  .mo-hero #moScore { margin: 6px 0 0; }
+  .mo-sub { display: block; margin-top: 8px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mo-dg { display: inline-block; }
+  .mo-sets { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .mo-sets span { font-size: 13px; font-weight: 700; line-height: 18px; padding: 4px 10px; border-radius: 999px;
+                  background: rgba(255,255,255,0.18); font-variant-numeric: tabular-nums; }
+  .mo-hero.w2 .mo-sets span, .mo-hero.tie .mo-sets span { background: rgba(11,37,64,0.10); }
+  .mo-sets span b { font-weight: 600; opacity: 0.8; margin-right: 6px; }
+  #moCount.ring { flex-direction: row; justify-content: flex-start; gap: 16px; padding: 12px 16px; text-align: left; }
+  .mo-clock { position: relative; width: 76px; height: 76px; flex: none; display: grid; place-items: center; }
+  .mo-clock svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .mo-clock circle { fill: none; stroke-width: 6; }
+  .mo-clock .trk { stroke: rgba(34,164,71,0.16); }
+  .mo-clock .arc { stroke: currentColor; stroke-linecap: round; stroke-dasharray: 201.06; stroke-dashoffset: 0; }
+  #moCount.ring #moCountNum { position: relative; font-size: 22px; letter-spacing: -0.01em; }
+  #moCount.ring #moCountText { font-size: 15px; line-height: 1.35; }
+  #moCount.ring.done .trk { stroke: rgba(255,159,10,0.22); }
+  #moCount.ring.done #moCountNum { font-size: 17px; }
+  @keyframes drain { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 201.06; } }
   .countdown { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 4px 0 var(--s2);
-               background: var(--green-dim); color: var(--green-text); border: 1px solid rgba(34,164,71,0.18);
+               background: var(--green-dim); color: var(--green-text); box-shadow: inset 0 0 0 1px rgba(34,164,71,0.18);
                border-radius: var(--r-md); padding: 14px; text-align: center; }
-  .countdown #moCountNum { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .countdown #moCountNum { font-size: 44px; letter-spacing: -0.02em; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
   .countdown #moCountText { font-size: 16px; font-weight: 700; }
   .countdown.done { background: var(--amber-dim); color: var(--amber-text); }
   #stSetBreak .card, #stMatchOver .card { text-align: center; }
@@ -310,9 +428,16 @@
   /* ===== Phone turned sideways (2026-11-05): everything that matters fits on one screen =====
      Only for short, wide screens (a phone in landscape); tablets and portrait phones are unchanged. */
   @media (orientation: landscape) and (max-height: 540px) {
-    body { padding: 6px max(14px, env(safe-area-inset-right)) 76px max(14px, env(safe-area-inset-left)); }
+    body { padding: 6px max(14px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+    body:has(#stPlay:not([hidden])), body:has(#stSetBreak:not([hidden])),
+    body:has(#stResume:not([hidden])), body:has(#stMatchOver:not([hidden])) { padding-top: 6px; }
+    html.app body, html.app body:has(#stPlay:not([hidden])), html.app body:has(#stSetBreak:not([hidden])),
+    html.app body:has(#stResume:not([hidden])), html.app body:has(#stMatchOver:not([hidden])) { padding-top: 6px; }   /* sideways: no status bar */
     .wrap { max-width: 860px; }
-    .appbar { flex-direction: row; gap: 10px; margin: 0 0 8px; }
+    .appbar { flex-direction: row; gap: 10px; margin: 0 0 8px; padding-left: 4px; }
+    .appbar .mark { width: 28px; height: 28px; }
+    .appbar .titles { flex-direction: row; align-items: baseline; gap: 6px; }
+    .appbar h1 { font-size: 21px; }
     .appbar .sub::before { content: "· "; }
     /* scoring, set over, camera stopped, match over: every pixel for the buttons */
     body:has(#stPlay:not([hidden])) .appbar, body:has(#stSetBreak:not([hidden])) .appbar,
@@ -322,6 +447,7 @@
     .step-title { font-size: 22px; }
     .steps { margin-bottom: 10px; }
     .steps li { font-size: 15px; padding: 8px 0; }
+    .steps .num { margin-top: -3.5px; }   /* (15 x 1.4 - 28) / 2 */
 
     /* --- scoring --- */
     #stPlay:not([hidden]) {
@@ -329,6 +455,7 @@
       column-gap: 10px; row-gap: 8px; align-items: stretch;
     }
     #stPlay .topline { grid-row: 1; grid-column: 1 / -1; margin: 0; }
+    #stPlay .head-slot { display: contents; }
     #stPlay .set-head { grid-row: 1; grid-column: 1 / -1; justify-self: center; align-self: center; gap: 12px; margin: 0; }
     #stPlay .set-head .t { font-size: 16px; }
     #stPlay .set-head .s { font-size: 14px; }
@@ -336,18 +463,19 @@
                     padding: 7px 14px; font-size: 15px; max-width: calc(100% - 300px); z-index: 1; }
     #stPlay:has(#statusBanner:not([hidden])) .set-head { visibility: hidden; }
     #stPlay .team-btn { grid-row: 2 / 4; height: max(110px, calc(100vh - 124px)); height: max(110px, calc(100dvh - 124px));
-                        min-height: 0; padding: 14px 18px; border-radius: 20px; }
+                        min-height: 0; padding: 14px 18px; border-radius: var(--r-lg); }
     #t1Plus { grid-column: 1; }
     #t2Plus { grid-column: 2; }
     .team-btn + .team-btn { margin-top: 0; }
     .team-btn .score { font-size: 80px; }
-    #stPlay .timeout-btn { grid-row: 2; grid-column: 3; margin: 0; min-height: 0; height: auto; padding: 8px;
+    #stPlay .timeout-btn { border-radius: var(--r-lg); grid-row: 2; grid-column: 3; margin: 0; min-height: 0; height: auto; padding: 8px;
                            flex-direction: column; gap: 6px; font-size: 16px; text-align: center; }
     #stPlay .timeout-btn #timeoutLabel { flex-direction: column; gap: 6px; }
     #stPlay .timeout-btn.on .to-sub { font-size: 12px; line-height: 1.3; }
     #stPlay:has(#timeUpBtn[hidden]) .timeout-btn { grid-row: 2 / 4; }   /* no Time's up button: same height as the team buttons */
     #timeUpBtn { grid-row: 3; grid-column: 3; margin: 0 !important; min-height: 0; padding: 8px; font-size: 14px; line-height: 1.25; }
-    #playMore { grid-row: 4; grid-column: 1 / -1; margin-top: 8px; }
+    #stPlay > .snack { grid-row: 4; grid-column: 1 / -1; margin-top: 0; }
+    #playMore { grid-row: 5; grid-column: 1 / -1; margin-top: 8px; }
     #playMore .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     #playMore .stack > * + * { margin-top: 0; }
     #playMore .more-note { grid-column: 1 / -1; margin-top: -4px; }
@@ -374,17 +502,23 @@
     #stSetBreak .card > :nth-child(1) { grid-row: 1; } #stSetBreak .card > :nth-child(2) { grid-row: 2; } #stSetBreak .card > :nth-child(3) { grid-row: 3; }
     #stSetBreak .card > .question { grid-row: 1; margin-top: 0; } #stSetBreak .card > .note-sm { grid-row: 2; } #stSetBreak .card > .stack { grid-row: 3; }
     #stMatchOver .card > * { grid-column: 1; }
+    .mo-hero { margin: 0 0 8px; padding: 14px 16px; border-radius: 16px; }
+    .mo-hero #moTitle { font-size: 22px; }
+    .mo-sets { margin-top: 8px; }
+    .mo-clock { width: 60px; height: 60px; }
+    #moCount.ring { padding: 8px 12px; }
+    #moCount.ring #moCountNum { font-size: 17px; }
     #stMatchOver .card > .steps, #stMatchOver .card > #finishBtn { grid-column: 2; }
     #stMatchOver .card > .steps { grid-row: 1 / span 3; margin: 0; }
     #stMatchOver .card > #finishBtn { grid-row: 4; }
-    .result-big { font-size: 30px; margin: 2px 0; }
+    .result-big { font-size: 28px; margin: 2px 0; }
     #stSetBreak .step-sub { margin-bottom: 0; }
     #stSetBreak .question { font-size: 17px; margin-bottom: 4px; }
     #stSetBreak .note-sm { font-size: 14px; margin-bottom: 8px; }
     #stSetBreak .stack > * + * { margin-top: 8px; }
     #stSetBreak .btn-plain { min-height: 46px; }
     .countdown { padding: 8px; margin-bottom: 0; }
-    .countdown #moCountNum { font-size: 30px; }
+    .countdown #moCountNum { font-size: 28px; }
     .countdown #moCountText { font-size: 14px; }
     #stMatchOver .card > #finishBtn { margin-top: 8px; }
 
@@ -395,17 +529,151 @@
     #stDone > details.more { margin-top: 4px !important; }
 
     /* UNDO bar: smaller, so it doesn't cover the buttons */
-    .snack { width: min(64vw, 520px); bottom: calc(8px + env(safe-area-inset-bottom)); padding: 6px 6px 6px 16px; font-size: 14px; }
+    .snack { max-width: 520px; margin-top: 8px; padding: 6px 6px 6px 16px; font-size: 14px; }
     .snack button { min-height: 40px; font-size: 15px; }
   }
+  /* reduced motion: same information, no movement (kept last so it wins) */
+  @media (prefers-reduced-motion: reduce) {
+    .score.pop, .snack.show { animation: popFade 160ms ease-out; }
+    button:active:not(:disabled), .team-btn:active:not(:disabled) { transform: none; }
+  }
+  @keyframes popFade { from { opacity: 0.4; } to { opacity: 1; } }
+  /* 2026-12-17 opening animation (script at the top of <body>; same as the opening launch) */
+  @property --vb-sx { syntax: "<percentage>"; inherits: true; initial-value: -120%; }
+  .launch { display: none; }
+  html.launching .launch { display: block; position: fixed; inset: 0; z-index: 100; background-color: #E9ECF1; color: #0F172A;
+    -webkit-user-select: none; user-select: none; overflow: hidden; }
+  html.launching .appbar .mark { opacity: 0; }                     /* the flying icon lands here */
+  .launch .lch-fly { position: absolute; left: 0; top: 0; width: 110px; transform-origin: 0 0; will-change: transform; }
+  .launch .lch-pulse { position: relative; transform-origin: 50% 50%; }
+  .launch .lch-pulse img { width: 110px; height: 110px; display: block; }
+  /* 2026-12-18 new logo: the home-screen icon is a white ball on blue, the header's is the blue ball on its own, so
+     the ball of the icon lands on the header's ball and the blue square fades away as it flies */
+  .launch .lch-pulse img.lch-ball { position: absolute; left: 18%; top: 18%; width: 64%; height: 64%; opacity: 0; }
+  .launch .lch-sheen { position: absolute; inset: 0; overflow: hidden; -webkit-mask: url(icon-512.png) 0 0 / 100% 100%; mask: url(icon-512.png) 0 0 / 100% 100%; }
+  .launch .lch-sheen::before { content: ""; position: absolute; top: -20%; bottom: -20%; left: 0; width: 46%;
+    background: linear-gradient(100deg, rgba(255,255,255,0) 20%, rgba(255,255,255,0.85) 50%, rgba(255,255,255,0) 80%);
+    transform: translateX(var(--vb-sx)) skewX(-12deg); }
+  .launch .lch-word { position: absolute; left: 0; right: 0; text-align: center; white-space: nowrap; font-size: 19px; font-weight: 800;
+    letter-spacing: 0.32em; padding-left: 0.32em; text-transform: uppercase; }
+  .launch .lch-word span { display: inline-block; opacity: 0; }
+  .launch .lch-word .lch-sp { width: 0.4em; }
+  .launch .lch-tag { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.16em;
+    padding-left: 0.16em; text-transform: uppercase; color: #566479; opacity: 0; }
 </style>
+<script>
+  /* 2026-12-17 opening animation (copied from the opening launch): home-screen opens, once a day by this phone's
+     date (localStorage "vb-sk-launch-day"); ?launch=1 shows it in a browser, for testing. The animation: the script at the top of <body>. */
+  (function () {
+    var force = /[?&]launch=1(&|$)/.test(location.search);
+    var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    if (standalone) document.documentElement.classList.add('app');   // 2026-12-18: opened from the Home Screen (see html.app body)
+    var d = new Date(), day = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(), seen = false;
+    try { seen = localStorage.getItem('vb-sk-launch-day') === day; if (standalone && !seen) localStorage.setItem('vb-sk-launch-day', day); } catch (e) {}
+    if (force || (standalone && !seen)) {
+      document.documentElement.classList.add('launching');
+      window.vbLaunchLogo = new Image(); window.vbLaunchLogo.src = 'icon-512.png';
+    }
+  })();
+</script>
 </head>
 <body>
+<script>
+  /* 2026-12-17 opening animation, the opening launch with the app icon. The launch images are the plain
+     background (a still logo can't be lined up with this one on real iPhones), the icon fades in at the centre once it
+     has loaded, swells with a light sweep, SCOREKEEPER sets in, and after at least 1 s (2.5 s at most) the icon flies into
+     the header while the screen rises in. A tap skips it. Reduce Motion: a quick fade. */
+  (function () {
+    var root = document.documentElement;
+    if (!root.classList.contains('launching')) return;
+    var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var MIN = reduce ? 350 : 1000, MAX = reduce ? 1200 : 2500, W = 110, H = 110;
+    var EO = 'cubic-bezier(.2,.8,.2,1)', EIO = 'cubic-bezier(.75,0,.2,1)', BACK = 'cubic-bezier(.34,1.45,.5,1)';
+    var L = document.createElement('div');
+    L.className = 'launch'; L.setAttribute('aria-hidden', 'true');
+    L.innerHTML = '<div class="lch-word"></div><div class="lch-tag">Volleyball Autopilot</div>' +
+                  '<div class="lch-fly"><div class="lch-pulse"><img src="icon-512.png" alt=""><div class="lch-sheen"></div><img class="lch-ball" src="favicon.svg" alt=""></div></div>';
+    document.body.prepend(L);
+    var word = L.querySelector('.lch-word'), tag = L.querySelector('.lch-tag'), fly = L.querySelector('.lch-fly'), pulse = L.querySelector('.lch-pulse');
+    'Scorekeeper'.split('').forEach(function (c) {
+      var sp = document.createElement('span');
+      if (c === ' ') { sp.className = 'lch-sp'; sp.textContent = ' '; } else sp.textContent = c;
+      word.appendChild(sp);
+    });
+    var fx = 0, fy = 0;
+    function place() {
+      var cy = innerHeight / 2;
+      fx = (innerWidth - W) / 2; fy = cy - H / 2;
+      fly.style.left = fx + 'px'; fly.style.top = fy + 'px';
+      word.style.top = (cy + 82) + 'px'; tag.style.top = (cy + 112) + 'px';   // 2026-12-18: same gaps under the icon as the opening launch
+    }
+    place();
+    addEventListener('resize', place);
+    function A(el, kf, delay, dur, ease, o) {
+      o = o || {}; o.delay = delay; o.duration = dur; o.easing = ease || EO; if (!o.fill) o.fill = 'both';
+      return el.animate ? el.animate(kf, o) : null;
+    }
+    var breath = null, started = false, shownAt = 0;
+    fly.style.opacity = '0';
+    function start() {
+      if (started || gone) return; started = true; shownAt = performance.now(); setTimeout(check, MIN + 20);
+      fly.style.opacity = '';
+      A(fly, [{ opacity: 0 }, { opacity: 1 }], 0, reduce ? 150 : 200, 'ease-out');
+      if (!reduce) A(pulse, [{ transform: 'scale(.92)' }, { transform: 'scale(1)' }], 0, 200, EO);
+      if (reduce) return;
+      A(pulse, [{ transform: 'scale(1)' }, { transform: 'scale(1.09)' }], 140, 400, BACK);
+      breath = A(pulse, [{ transform: 'scale(1.09)' }, { transform: 'scale(1.04)' }, { transform: 'scale(1.09)' }], 540, 1000, 'ease-in-out', { iterations: Infinity, fill: 'none' });
+      A(L.querySelector('.lch-sheen'), [{ '--vb-sx': '-120%' }, { '--vb-sx': '260%' }], 260, 480, 'cubic-bezier(.45,0,.25,1)');
+      Array.prototype.forEach.call(word.children, function (sp, i) {
+        A(sp, [{ opacity: 0, transform: 'translateY(8px)', filter: 'blur(6px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], 300 + i * 20, 320);
+      });
+      A(word, [{ letterSpacing: '0.5em', paddingLeft: '0.5em' }, { letterSpacing: '0.32em', paddingLeft: '0.32em' }], 300, 560);
+      A(tag, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], 520, 320);
+    }
+    var logoImg = fly.querySelector('img');
+    (logoImg.decode ? logoImg.decode() : Promise.resolve()).then(start, start);
+    setTimeout(start, 800);
+    var t0 = performance.now(), gone = false;
+    function done() {
+      if (!L.parentNode) return;
+      root.classList.remove('launching'); L.remove(); removeEventListener('resize', place);
+    }
+    function exit() {
+      if (gone) return; gone = true;
+      var mark = document.querySelector('.appbar .mark'), r = mark && mark.getBoundingClientRect();
+      if (reduce || !L.animate || !r || !r.width) {            // no header on this screen (a match in progress): fade
+        var f = A(L, [{ opacity: 1 }, { opacity: 0 }], 0, 250, 'ease-out', { fill: 'forwards' });
+        if (f) f.onfinish = done; else done();
+        setTimeout(done, 400);
+        return;
+      }
+      var now = getComputedStyle(pulse).transform;
+      if (breath) breath.cancel();
+      [word, tag].forEach(function (el) { A(el, [{ opacity: getComputedStyle(el).opacity, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }], 0, 220, 'ease-in', { fill: 'forwards' }); });
+      A(pulse, [{ transform: now === 'none' ? 'scale(1)' : now }, { transform: 'scale(1)' }], 0, 600, EIO, { fill: 'forwards' });
+      // the icon's ball (the middle 64% of the icon) lands exactly on the header's ball (2026-12-18 new logo)
+      var ks = r.width / (W * 0.64), kx = r.left - fx - 0.18 * W * ks, ky = r.top - fy - 0.18 * H * ks;
+      var land = A(fly, [{ transform: 'translate(0,0) scale(1)' }, { transform: 'translate(' + kx + 'px,' + ky + 'px) scale(' + ks + ')' }], 60, 620, EIO, { fill: 'forwards' });
+      A(logoImg, [{ opacity: 1 }, { opacity: 0 }], 260, 360, 'ease-in-out', { fill: 'forwards' });
+      A(fly.querySelector('.lch-ball'), [{ opacity: 0 }, { opacity: 1 }], 260, 360, 'ease-in-out', { fill: 'forwards' });
+      A(L, [{ backgroundColor: getComputedStyle(L).backgroundColor }, { backgroundColor: 'transparent' }], 180, 380, 'ease-out', { fill: 'forwards' });
+      var sec = document.querySelector('.wrap > section:not([hidden])');
+      var rise = [[document.querySelector('.appbar h1'), [{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'none' }], 400, 480],
+                  [document.querySelector('.appbar .sub'), [{ opacity: 0 }, { opacity: 1 }], 470, 420],
+                  [sec, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], 430, 560]];
+      rise.forEach(function (x) { if (x[0]) A(x[0], x[1], x[2], x[3], EO, { fill: 'backwards' }); });
+      land.onfinish = done;
+      setTimeout(done, 1200);
+    }
+    function check() { if (!gone && (performance.now() - t0 >= MAX || (started && performance.now() - shownAt >= MIN))) exit(); }
+    setTimeout(check, MAX);
+    L.addEventListener('pointerdown', exit);
+  })();
+</script>
 <div class="wrap">
 
   <header class="appbar">
-    <div class="brand"><svg class="mark" viewBox="0 0 100 100" width="28" height="28" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#0B2540"/><circle cx="50" cy="48" r="30" fill="none" stroke="#6BBDFF" stroke-width="6"/><g fill="none" stroke="#6BBDFF" stroke-width="5" stroke-linecap="round"><path d="M50 48 Q56 31.5 68 24"/><path d="M50 48 Q56 31.5 68 24" transform="rotate(120 50 48)"/><path d="M50 48 Q56 31.5 68 24" transform="rotate(240 50 48)"/></g><circle cx="74" cy="74" r="17" fill="#3FA33A" stroke="#0B2540" stroke-width="5"/><path d="M69 65.5 L82.5 74 L69 82.5 Z" fill="#FFFFFF"/></svg><h1>Volleyball <span class="ap">Autopilot</span></h1></div>
-    <p class="sub">Scorekeeper</p>
+    <div class="brand"><svg class="mark" viewBox="0 0 100 100" width="28" height="28" aria-hidden="true"><defs><clipPath id="skmp0"><path d="M47.18 51.88A63.45 63.45 0 0 0 88.50 23.04L98.13 16.30A58.75 58.75 0 0 1 55.12 108.53L54.10 96.82A63.45 63.45 0 0 1 47.18 51.88Z"/></clipPath><clipPath id="skmp1"><path d="M47.18 51.88A63.45 63.45 0 0 0 54.10 96.82L55.12 108.53A58.75 58.75 0 0 1 -3.25 25.17L7.40 30.14A63.45 63.45 0 0 1 47.18 51.88Z"/></clipPath><clipPath id="skmp2"><path d="M47.18 51.88A63.45 63.45 0 0 0 7.40 30.14L-3.25 25.17A58.75 58.75 0 0 1 98.13 16.30L88.50 23.04A63.45 63.45 0 0 1 47.18 51.88Z"/></clipPath><mask id="skmm" maskUnits="userSpaceOnUse" x="-10" y="-10" width="120" height="120"><circle cx="50.00" cy="50.00" r="47" fill="#fff"/><g fill="none" stroke="#000" stroke-width="3.6" stroke-linecap="round"><g clip-path="url(#skmp0)"><circle cx="34.51" cy="-10.29" r="78.70"/><circle cx="34.51" cy="-10.29" r="93.95"/></g><path d="M47.18 51.88A63.45 63.45 0 0 0 94.25 11.09"/><g clip-path="url(#skmp1)"><circle cx="109.19" cy="65.34" r="78.32"/><circle cx="109.19" cy="65.34" r="93.19"/></g><path d="M47.18 51.88A63.45 63.45 0 0 0 61.85 107.59"/><g clip-path="url(#skmp2)"><circle cx="-1.13" cy="93.01" r="80.16"/><circle cx="-1.13" cy="93.01" r="96.87"/></g><path d="M47.18 51.88A63.45 63.45 0 0 0 -5.86 29.74"/></g></mask></defs><rect width="100" height="100" fill="#1B6FB5" mask="url(#skmm)"/></svg><div class="titles"><h1>Volleyball <span class="ap">Autopilot</span></h1></div></div>
   </header>
 
   <!-- Shown only when the page was opened as a file on the device (file:// or content://) -->
@@ -421,7 +689,7 @@
       <p class="step-sub" id="restoreInfo"></p>
       <div class="stack">
         <button class="btn btn-big btn-go" id="restoreYes">Yes, keep going</button>
-        <button class="btn btn-plain danger" id="restoreNo">No, delete it and start over</button>
+        <button class="btn btn-plain danger ws-textlink" id="restoreNo">Delete it and start over</button>
       </div>
     </div>
   </section>
@@ -429,14 +697,16 @@
   <!-- ============ STEP 1: team names ============ -->
   <section id="stSetup" hidden>
     <div class="card">
-      <h2 class="step-title">Who's playing?</h2>
+      <h2 class="step-title">Who’s playing?</h2>
+      <!-- 2026-12-05: saved copies and blocked storage cannot reliably resume a match. -->
+      <div class="banner warn" id="storageWarning" hidden>This browser can't keep a match if it closes. Allow site storage before scoring, and save the match file when you finish.</div>
       <div class="field">
         <label for="team1Name">Our team</label>
-        <input type="text" id="team1Name" value="Home Team" maxlength="30" autocomplete="off">
+        <input type="text" id="team1Name" value="" placeholder="Type your team’s name" maxlength="30" autocomplete="off">
       </div>
       <div class="field">
         <label for="team2Name">Other team</label>
-        <input type="text" id="team2Name" value="" placeholder="Type the other team's name" maxlength="30" autocomplete="off" autocapitalize="words">
+        <input type="text" id="team2Name" value="" placeholder="Type the other team’s name" maxlength="30" autocomplete="off" autocapitalize="words">
         <div class="field-note" id="nameNote">This name shows on the video scoreboard.</div>
       </div>
       <div class="field">
@@ -453,7 +723,7 @@
       </div>
     </div>
     <div class="setup-go">
-      <button class="btn btn-big btn-dark" id="setupNext" disabled>Next</button>
+      <button class="btn btn-big btn-dark" id="setupNext">Next</button>
     </div>
   </section>
 
@@ -464,12 +734,12 @@
       <p class="step-sub" id="readyTeams"></p>
       <ol class="steps">
         <li><span class="num">1</span><span>Start <b>recording</b> on the camera.</span></li>
-        <li><span class="num">2</span><span>Then tap <b>START</b>.</span></li>
+        <li><span class="num">2</span><span>Then tap <b>Start</b>.</span></li>
       </ol>
-      <p class="note-sm">It's fine to start a few minutes before the first serve. The extra gets trimmed off.</p>
+      <p class="note-sm">It’s fine to start a few minutes before the first serve. The extra gets trimmed off.</p>
     </div>
     <div class="stack" style="margin-top: var(--s3);">
-      <button class="btn btn-big btn-go pulse" id="startBtn">START</button>
+      <button class="btn btn-big btn-go pulse" id="startBtn">Start</button>
       <button class="btn-link" id="readyBack">Back</button>
     </div>
   </section>
@@ -480,16 +750,19 @@
       <span class="pill live" id="statusPill"><span id="statusText">Recording</span></span>
       <span class="timer" id="timeDisplay">00:00:00</span>
     </div>
-    <div class="set-head">
-      <div class="t">Set <span id="currentSetNum">1</span></div>
-      <div class="s" id="setTargetLabel">First to 25</div>
+    <div class="head-slot">
+      <div class="set-head">
+        <div class="t">Set <span id="currentSetNum">1</span></div>
+        <div class="s" id="setTargetLabel">First to 25</div>
+      </div>
+      <div id="statusBanner" hidden></div>
     </div>
-    <div id="statusBanner" hidden></div>
 
     <button class="team-btn t1" id="t1Plus">
       <span class="who">
-        <span class="name" id="t1DisplayName">Our Team</span>
+        <span class="name" id="t1DisplayName">Home Team</span>
         <span class="sets">Sets won: <span id="t1Sets">0</span></span>
+        <span class="setdots" id="t1Dots" aria-hidden="true"></span>
       </span>
       <span class="score" id="t1Score">0</span>
     </button>
@@ -497,6 +770,7 @@
       <span class="who">
         <span class="name" id="t2DisplayName">Other team</span>
         <span class="sets">Sets won: <span id="t2Sets">0</span></span>
+        <span class="setdots" id="t2Dots" aria-hidden="true"></span>
       </span>
       <span class="score" id="t2Score">0</span>
     </button>
@@ -504,14 +778,14 @@
       <span id="timeoutLabel"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.2" fill="currentColor"/></svg> <span id="timeoutText">Time-out</span></span>
       <span class="to-sub" id="timeoutSub">Tap again when play starts</span>
     </button>
-    <button class="btn btn-plain" id="timeUpBtn" hidden style="margin-top:var(--s2)">Time's up, end the scrimmage</button>
+    <button class="btn btn-plain" id="timeUpBtn" hidden style="margin-top:var(--s2)">Time’s up, end the scrimmage</button>
 
     <details class="more" id="playMore">
       <summary>Something went wrong?</summary>
       <div class="stack">
-        <button class="btn btn-plain" id="t1Minus">Take a point away from <span class="n1">Our Team</span></button>
+        <button class="btn btn-plain" id="t1Minus">Take a point away from <span class="n1">Home Team</span></button>
         <button class="btn btn-plain" id="t2Minus">Take a point away from <span class="n2">Other team</span></button>
-        <p class="more-note">This removes that team's most recent point in this set.</p>
+        <p class="more-note">This removes that team’s most recent point in this set.</p>
         <button class="btn btn-plain" id="pauseBtn">The camera stopped recording (battery, full card)</button>
         <button class="btn btn-plain" id="forceEndBtn">End this set now (point cap or time limit)</button>
         <button class="btn btn-plain danger" id="stopBtn">End the match early (forfeit or out of time)</button>
@@ -526,15 +800,15 @@
   <!-- ============ Set over ============ -->
   <section id="stSetBreak" hidden>
     <div class="card">
-      <h2 class="step-title" id="breakTitle">Set 1 is over</h2>
+      <p class="ws-label" id="breakTitle">Set 1</p>
       <p class="result-big" id="breakScore">25-18</p>
       <p class="step-sub" style="text-align:center" id="breakWho"></p>
       <p class="question">Stop recording on the camera for the break</p>
-      <p class="note-sm" style="text-align:center">It gives the camera a chance to cool down. Then tap the green button.</p>
+      <p class="note-sm" style="text-align:center">It gives the camera a chance to cool down.</p>
       <div class="stack">
         <button class="btn btn-big btn-go" id="breakStopped">I stopped the camera</button>
         <button class="btn btn-plain" id="breakRolling">I left it recording, start set 2</button>
-        <button class="btn btn-plain" id="breakTimeUp" hidden>Time's up, end the scrimmage here</button>
+        <button class="btn btn-plain" id="breakTimeUp" hidden>Time’s up, end the scrimmage here</button>
       </div>
     </div>
   </section>
@@ -546,7 +820,7 @@
       <h2 class="step-title" id="resumeTitle">Next: Set 2</h2>
       <ol class="steps" id="resumeSteps">
         <li><span class="num">1</span><span>Start <b>recording</b> on the camera again.</span></li>
-        <li><span class="num">2</span><span>Then tap the green button.</span></li>
+        <li><span class="num">2</span><span>Then tap the button below.</span></li>
       </ol>
     </div>
     <div class="stack" style="margin-top: var(--s3);">
@@ -557,22 +831,25 @@
   <!-- ============ Match over ============ -->
   <section id="stMatchOver" hidden>
     <div class="card">
-      <p class="step-sub" id="moHead" hidden style="text-align:center;font-weight:700"></p>
-      <h2 class="step-title" id="moTitle">Match over!</h2>
-      <p class="result-big" id="moScore"></p>
-      <div class="countdown" id="moCount"><span id="moCountNum">0:30</span><span id="moCountText">Keep the camera recording for the celebration</span></div>
+      <div class="mo-hero" id="moHero">
+        <p class="step-sub" id="moHead" hidden style="text-align:center;font-weight:700"></p>
+        <h2 class="step-title" id="moTitle">Match over!</h2>
+        <p class="result-big" id="moScore"></p>
+        <div class="mo-sets" id="moSets"></div>
+      </div>
+      <div class="countdown ring" id="moCount"><span class="mo-clock"><svg viewBox="0 0 76 76" aria-hidden="true"><circle class="trk" cx="38" cy="38" r="32"/><circle class="arc" id="moArc" cx="38" cy="38" r="32"/></svg><span id="moCountNum">0:30</span></span><span id="moCountText">Keep the camera recording for the celebration</span></div>
       <ol class="steps">
         <li><span class="num">1</span><span>When the countdown ends, stop recording on the camera.</span></li>
-        <li><span class="num">2</span><span id="finishNote">Tap <b>FINISH MATCH</b>. The scores upload to Google Drive by themselves.</span></li>
+        <li><span class="num">2</span><span id="finishNote">Tap <b>Finish match</b>. The scores upload to Google Drive by themselves.</span></li>
       </ol>
-      <button class="btn btn-big btn-go" id="finishBtn">FINISH MATCH</button>
+      <button class="btn btn-big btn-go" id="finishBtn">Finish match</button>
     </div>
   </section>
 
   <!-- ============ Done ============ -->
   <section id="stDone" hidden>
     <div class="card">
-      <h2 class="step-title">All done 🎉</h2>
+      <h2 class="step-title">Nice match</h2>
       <p class="step-sub" id="doneSummary"></p>
       <div id="doneSets"></div>
     </div>
@@ -583,10 +860,10 @@
       <button class="btn btn-dark" id="newMatchBtn">Start a new match</button>
     </div>
     <details class="more" id="saveMore">
-      <summary>Scores didn't send?</summary>
+      <summary>Scores didn’t send?</summary>
       <div class="stack">
         <button class="btn btn-plain" id="exportBtn">Save the match file</button>
-        <p class="more-note">Only needed if the upload to Google Drive doesn't work. You can then text or email the file instead.</p>
+        <p class="more-note">Only needed if the upload to Google Drive doesn’t work. You can then text or email the file instead.</p>
       </div>
     </details>
   </section>
@@ -627,21 +904,21 @@ const TAP_GUARD_MS = 700;  // ignore repeat taps faster than any real rally
 // total points (equal total = tie).
 const FORMATS = {
   bo3:       { code: 'bo3',     sets: 3, mode: 'best', pts: 25, decider: 15,
-               label: 'sets to 25, best 2 of 3', desc: 'First team to win 2 sets. Sets go to 25, and a 3rd set (to 15) is only played if it\'s 1-1. Win by 2.' },
+               label: 'sets to 25, best 2 of 3', desc: 'First team to win 2 sets. Sets go to 25, and a 3rd set (to 15) is only played if it’s 1-1. Win by 2.' },
   '2of2':    { code: '2of2',    sets: 2, mode: 'all',  pts: 25, decider: 25,
-               label: 'sets to 25, 2 sets only', desc: 'Both sets are played, to 25. If it\'s 1-1, the team with more total points wins. Win by 2.' },
+               label: 'sets to 25, 2 sets only', desc: 'Both sets are played, to 25. If it’s 1-1, the team with more total points wins. Win by 2.' },
   'bo3-15':  { code: 'bo3-15',  sets: 3, mode: 'best', pts: 15, decider: 15,
-               label: 'sets to 15, best 2 of 3', desc: 'First team to win 2 sets. Sets go to 15 (for example 12U or 4 v 4). A 3rd set only if it\'s 1-1. Win by 2.' },
+               label: 'sets to 15, best 2 of 3', desc: 'First team to win 2 sets. Sets go to 15 (for example 12U or 4 v 4). A 3rd set only if it’s 1-1. Win by 2.' },
   '2of2-15': { code: '2of2-15', sets: 2, mode: 'all',  pts: 15, decider: 15,
-               label: 'sets to 15, 2 sets only', desc: 'Both sets are played, to 15. If it\'s 1-1, the team with more total points wins. Win by 2.' },
+               label: 'sets to 15, 2 sets only', desc: 'Both sets are played, to 15. If it’s 1-1, the team with more total points wins. Win by 2.' },
   // 2026-10-04: friendly scrimmages during practice — no fixed number of
   // sets, just sets to 25 (or 15) until practice time runs out ('open' mode).
   // Time's up mid-set: the team ahead wins that set (a tie counts for nobody).
   // Winner: most sets; equal sets -> most total points; equal points = tie.
   scrim:      { code: 'scrim',    sets: 0, mode: 'open', pts: 25, decider: 25,
-               label: 'scrimmage, sets to 25', desc: 'Play sets to 25 until practice time runs out, then tap Time\'s up. The team ahead wins an unfinished set. Win by 2.' },
+               label: 'scrimmage, sets to 25', desc: 'Play sets to 25 until practice time runs out, then tap Time’s up. The team ahead wins an unfinished set. Win by 2.' },
   'scrim-15': { code: 'scrim-15', sets: 0, mode: 'open', pts: 15, decider: 15,
-               label: 'scrimmage, sets to 15', desc: 'Play sets to 15 until practice time runs out, then tap Time\'s up. The team ahead wins an unfinished set. Win by 2.' },
+               label: 'scrimmage, sets to 15', desc: 'Play sets to 15 until practice time runs out, then tap Time’s up. The team ahead wins an unfinished set. Win by 2.' },
   // "3 sets — all played" (3-team pools at Provincials) removed 2026-09-28 at
   // Rare; End this set now / End match early cover it.
 };
@@ -704,7 +981,7 @@ function updateTimerDisplay() {
 }
 
 function teamNames() {
-  return [el('team1Name').value.trim() || 'Our Team', el('team2Name').value.trim() || 'Other team'];
+  return [el('team1Name').value.trim() || 'Home Team', el('team2Name').value.trim() || 'Other team'];
 }
 function setTarget(setNo) { return (fmt.mode === 'best' && setNo >= 3) ? fmt.decider : fmt.pts; }
 // Would winning a set now (with setsAfter sets) end the match?
@@ -731,8 +1008,11 @@ let lastStage = null;
 
 function render() {
   const stage = currentStage();
+  const sameStage = stage === lastStage;   // scores only roll while the scoring screen stays up
   for (const [k, id] of Object.entries(STAGES)) el(id).hidden = (k !== stage);
-  if (stage !== lastStage) { window.scrollTo({ top: 0 }); lastStage = stage; }
+  if (stage !== lastStage) { window.scrollTo({ top: 0 });
+    if (lastStage !== null && !reduceMotion.matches) { const sec = el(STAGES[stage]); sec.classList.remove('enter'); void sec.offsetWidth; sec.classList.add('enter'); }
+    lastStage = stage; }
   // The quick-undo bar only makes sense while a just-scored point can still be taken back.
   refreshUndoBar(stage);
 
@@ -746,13 +1026,13 @@ function render() {
   if (stage === 'ready') {
     el('readyTeams').textContent = `${n1} vs ${n2}, ${fmt.label}`;
   }
-  if (stage === 'play') { refreshScoreboard(); refreshTimeoutBtn(); }
+  if (stage === 'play') { refreshScoreboard(sameStage); refreshTimeoutBtn(); }
 
   if (stage === 'setbreak') {
     const winner = t1Score > t2Score ? n1 : n2;
-    el('breakTitle').textContent = `Set ${currentSet} is over`;
+    el('breakTitle').textContent = `Set ${currentSet}`;
     el('breakScore').textContent = `${t1Score}-${t2Score}`;
-    el('breakWho').textContent = t1Score === t2Score ? `Set ${currentSet} is tied` : `${winner} won set ${currentSet}`;
+    el('breakWho').textContent = t1Score === t2Score ? `Set ${currentSet} is tied` : (winner === n1 ? `Nice, ${winner} take set ${currentSet}` : `${winner} take set ${currentSet}`);
     el('breakRolling').textContent = `I left it recording, start set ${currentSet + 1}`;
   }
   if (stage === 'resume') {
@@ -763,9 +1043,15 @@ function render() {
     // the same result the match file will carry (works for ties: 2 sets both played, time limits)
     const r = buildMatchData().result;
     const a = r.sets1, b = r.sets2;
-    el('moHead').textContent = timeUp ? "Time's up!" : '';
+    el('moHead').textContent = timeUp ? 'Time’s up!' : '';
     el('moHead').hidden = !timeUp;
     startMatchOverCountdown();
+    el('moHero').className = 'mo-hero ' + (r.winner === 1 ? 'w1' : r.winner === 2 ? 'w2' : 'tie');
+    // the last set is still the live score until FINISH MATCH saves it
+    const shown = setHistory.some(h => h.set === currentSet) || !(t1Score || t2Score)
+      ? setHistory : [...setHistory, { set: currentSet, t1: t1Score, t2: t2Score }];
+    el('moSets').innerHTML = shown.map(h =>
+      `<span><b>Set ${h.set}</b>${h.t1}\u2011${h.t2}</span>`).join('');
     if (r.decidedBy === 'points') {
       el('moTitle').textContent = `${r.winner === 1 ? n1 : n2} win on total points!`;
       el('moScore').textContent = `Sets ${a}-${b}, points ${Math.max(r.points1, r.points2)}-${Math.min(r.points1, r.points2)}`;
@@ -774,18 +1060,40 @@ function render() {
       el('moScore').textContent = `Sets ${Math.max(a, b)}-${Math.min(a, b)}` +
         (fmt.mode !== 'best' && !r.winner ? `, points ${r.points1}-${r.points2}` : '');
     }
+    const full = el('moScore').textContent, cut = full.indexOf(', ');
+    if (cut > 0) el('moScore').innerHTML = esc(full.slice(0, cut)) +
+      `<span class="mo-sub"><span class="sr">, </span>${esc(full.slice(cut + 2))}</span>`;
+    if (!sameStage && !reduceMotion.matches) rollInDigits(el('moScore'));
   }
   if (stage === 'done') renderDone();
 }
 
-function refreshScoreboard() {
+function refreshScoreboard(animate) {
   const [n1, n2] = teamNames();
   el('t1DisplayName').textContent = n1;
   el('t2DisplayName').textContent = n2;
-  el('t1Score').textContent = t1Score;
-  el('t2Score').textContent = t2Score;
+  setScore(el('t1Score'), t1Score, animate);
+  setScore(el('t2Score'), t2Score, animate);
   el('t1Sets').textContent = t1Sets;
   el('t2Sets').textContent = t2Sets;
+  // sets won as dots when the format has a fixed number of sets (scrimmage keeps the words)
+  const dots = fmt.mode !== 'open';
+  el('stPlay').classList.toggle('dots', dots);
+  if (dots) {
+    const n = Math.max(2, t1Sets, t2Sets);
+    for (const [id, won] of [['t1Dots', t1Sets], ['t2Dots', t2Sets]]) {
+      // 2026-12-17: update the dots in place, so a dot that just filled keeps its pop through later redraws
+      const box = el(id), first = box.dataset.won === undefined, before = first ? won : +box.dataset.won;
+      box.dataset.won = won;
+      if (box.querySelectorAll('.d').length !== n)
+        box.innerHTML = '<span class="lbl">Sets</span>' + '<span class="d"></span>'.repeat(n);
+      box.querySelectorAll('.d').forEach((d, i) => {
+        d.classList.toggle('on', i < won);
+        if (i >= before && i < won) { d.classList.add('pop'); d.addEventListener('animationend', () => d.classList.remove('pop'), { once: true }); }
+        if (i >= won) d.classList.remove('pop');
+      });
+    }
+  }
   el('currentSetNum').textContent = currentSet;
   el('setTargetLabel').textContent = `First to ${setTarget(currentSet)}, win by 2`;
   refreshBanner();
@@ -846,20 +1154,26 @@ function fittedName(s) {
   while (t.length > 1) { t = t.slice(0, -1).replace(/\s+$/, ''); if (nameUnits(t + '...') <= NAME_MAX_UNITS) return t + '...'; }
   return '...';
 }
+// 2026-12-05: Next stays available; validate both names on tap, including browser-restored fields.
+let namesAttempted = false;
 function refreshNameNote() {
   const note = el('nameNote');
   const n2 = el('team2Name').value.trim();
-  el('setupNext').disabled = n2.length === 0 || el('team1Name').value.trim().length === 0;
+  if (namesAttempted && (!el('team1Name').value.trim() || !n2)) {
+    note.className = 'field-note warn'; note.hidden = false;
+    note.textContent = !el('team1Name').value.trim() ? 'Type our team\'s name' : 'Type the other team\'s name';
+    return;
+  }
   const long = [el('team1Name').value.trim(), n2].find(n => n && nameUnits(n) > NAME_MAX_UNITS);
   if (long) {
-    note.className = 'field-note warn';
+    note.className = 'field-note warn'; note.hidden = false;
     note.textContent = `"${long}" is too long for the video scoreboard. It would show as "${fittedName(long)}". Try a shorter name.`;
   } else {
-    note.className = 'field-note';
-    note.textContent = n2 ? 'Looks good.' : 'This name shows on the video scoreboard.';
+    note.className = 'field-note'; note.hidden = !!n2;                 // the hint only while the box is empty
+    note.textContent = n2 ? '' : 'This name shows on the video scoreboard.';   // nothing to say once a name is in
   }
 }
-['team1Name', 'team2Name'].forEach(id => el(id).addEventListener('input', refreshNameNote));
+['team1Name', 'team2Name'].forEach(id => el(id).addEventListener('input', () => { refreshNameNote(); saveDraft(); }));
 
 function refreshFormatPick() {
   document.querySelectorAll('#fmtPick button').forEach(b => b.classList.toggle('on', b.dataset.fmt === fmt.code));
@@ -869,11 +1183,16 @@ document.querySelectorAll('#fmtPick button').forEach(b => b.addEventListener('cl
   fmt = FORMATS[b.dataset.fmt] || FORMATS.bo3;
   try { localStorage.setItem('vbFormat', fmt.code); } catch (e) {}   // remembered for the next match
   refreshFormatPick();
+  saveDraft(); // 2026-12-05: keep the chosen format with the unstarted match.
 }));
 try { fmt = FORMATS[localStorage.getItem('vbFormat')] || FORMATS.bo3; } catch (e) {}
 refreshFormatPick();
 el('setupNext').addEventListener('click', () => {
-  if (el('team2Name').value.trim() === '') return;
+  namesAttempted = true;
+  refreshNameNote();
+  const empty = ['team1Name', 'team2Name'].find(id => !el(id).value.trim());
+  if (empty) { el(empty).focus(); return; }
+  saveDraft();
   namesConfirmed = true;
   el('team1Name').blur(); el('team2Name').blur();
   render();
@@ -883,6 +1202,42 @@ el('readyBack').addEventListener('click', () => { namesConfirmed = false; render
 // ===========================================================================
 // SAVE / RESTORE
 // ===========================================================================
+// 2026-12-05: drafts are separate from Resume; never replace a pending or running match.
+function saveDraft() {
+  if (restoreData || running || !['setup', 'ready'].includes(currentStage())) return;
+  try { localStorage.setItem('vbScorekeeperDraft', JSON.stringify({
+    team1Name: el('team1Name').value, team2Name: el('team2Name').value, format: fmt.code, at: Date.now()
+  })); } catch (e) {}
+}
+function restoreDraft() {
+  if (restoreData) return;
+  try {
+    const d = JSON.parse(localStorage.getItem('vbScorekeeperDraft'));
+    if (!d || typeof d.team1Name !== 'string' || typeof d.team2Name !== 'string') return;
+    if (!(Date.now() - d.at < 8 * 3600e3)) { localStorage.removeItem('vbScorekeeperDraft'); return; }   // an old draft: yesterday's opponent is not today's
+    el('team1Name').value = d.team1Name; el('team2Name').value = d.team2Name;
+    fmt = FORMATS[d.format] || fmt; refreshFormatPick();
+  } catch (e) {}
+}
+function saveBeforeLeaving() {
+  if (restoreData) return;
+  if (running) saveCheckpoint(); else saveDraft();
+}
+window.addEventListener('pagehide', saveBeforeLeaving);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveBeforeLeaving();
+});
+window.addEventListener('pageshow', refreshNameNote);
+// 2026-12-05: best-effort write/read/remove probe, including opaque saved-file origins.
+function probeStorage() {
+  let works = false;
+  try {
+    localStorage.setItem('vbScorekeeperStorageProbe', '1');
+    works = localStorage.getItem('vbScorekeeperStorageProbe') === '1';
+    localStorage.removeItem('vbScorekeeperStorageProbe');
+  } catch (e) { works = false; }
+  el('storageWarning').hidden = works;   // local files have their own warning and public web link
+}
 function saveCheckpoint() {
   try {
     localStorage.setItem('vbScorekeeperCheckpoint', JSON.stringify({
@@ -908,7 +1263,7 @@ function checkForSavedMatch() {
   restoreData = data;
   const mins = Math.max(0, Math.floor((Date.now() - data.startTime) / 60000));
   const n2 = (data.team2Name || 'Other team').trim() || 'Other team';
-  const n1 = (data.team1Name || 'Our Team').trim() || 'Our Team';
+  const n1 = (data.team1Name || 'Home Team').trim() || 'Home Team';
   el('restoreInfo').innerHTML =
     `<b>${esc(n1)} vs ${esc(n2)}</b><br>Set ${data.currentSet}, ${data.t1Score}-${data.t2Score}` +
     `${data.paused ? ' (camera stopped)' : ''}<br>Started ${mins} min ago`;
@@ -968,7 +1323,7 @@ function confirmTap(id, armedText, onConfirm, opts = {}) {
 }
 
 // Throwing a match away is permanent, so it takes two taps.
-confirmTap('restoreNo', 'Tap again to delete it. This can\'t be undone.', () => {
+confirmTap('restoreNo', 'Tap again to delete it. This can’t be undone.', () => {
   restoreData = null;
   clearCheckpoint();
   render();
@@ -986,6 +1341,7 @@ function logEvent() {
 }
 
 el('startBtn').addEventListener('click', () => {
+  try { localStorage.removeItem('vbScorekeeperDraft'); } catch (e) {}   // 2026-12-05: the match has its own checkpoint now
   startTime = Date.now();
   startFocus = focusLog.filter(x => x.w <= startTime && startTime - x.w < 30 * 60000);   // 2026-11-03
   running = true;
@@ -1035,6 +1391,79 @@ function guardedTap() {
 
 function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 
+// ---- Rolling score digits (2026-12-17): each digit has its own cell; only cells whose digit
+// changed animate, upward when the score grows, downward when it shrinks. Cells are lined up
+// from the right, so 9 -> 10 rolls the 9 to 0 and slides a new 1 in on the left.
+const ROLL = { ms: 260, ease: 'cubic-bezier(0.32,0.72,0,1)', rise: '55%', blur: 'blur(4px)' };
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function setScore(node, value, animate) {
+  const str = String(value);
+  const prev = node.dataset.v;
+  if (prev === str && node.querySelector('.dg')) return;
+  node.dataset.v = str;
+  node.setAttribute('aria-label', str);
+  const old = [...node.querySelectorAll(':scope > .dg')];
+  if (!animate || prev === undefined || !old.length || typeof node.animate !== 'function') {
+    node.innerHTML = [...str].map(ch => `<span class="dg"><i>${ch}</i></span>`).join('');
+    return;
+  }
+  const up = value >= Number(prev);
+  const sign = up ? 1 : -1;
+  const want = str.length;
+  // add or remove cells on the left so cell i (from the right) stays put
+  while (node.querySelectorAll(':scope > .dg').length < want) {
+    const c = document.createElement('span'); c.className = 'dg'; c.innerHTML = '<i></i>';
+    node.prepend(c);
+  }
+  const cells = [...node.querySelectorAll(':scope > .dg')];
+  const extra = cells.length - want;
+  cells.forEach((cell, i) => {
+    const target = i < extra ? '' : str[i - extra];
+    const cur = cell.querySelector('i:not(.out)');
+    const had = cur ? cur.textContent : '';
+    if (had === target) return;
+    if (reduceMotion.matches) {
+      if (!target) { cell.remove(); return; }
+      cur.textContent = target;
+      cur.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+      return;
+    }
+    if (!target) cell.style.width = cell.offsetWidth + 'px';   // hold the slot while its digit leaves
+    if (cur && had) {
+      cur.classList.add('out');
+      cur.animate([{ transform: 'none', opacity: 1, filter: 'blur(0)' },
+                   { transform: `translateY(${up ? '-' : ''}${ROLL.rise})`, opacity: 0, filter: ROLL.blur }],
+                  { duration: ROLL.ms * 0.8, easing: ROLL.ease, fill: 'forwards' }).onfinish = () => cur.remove();
+    } else if (cur) cur.remove();
+    if (!target) {   // a digit going away (10 -> 9): its cell goes once the digit has rolled off.
+      // Digits are lined up on the right, so removing an empty cell on the left moves nothing.
+      setTimeout(() => { if (!cell.querySelector('i:not(.out)')) cell.remove(); }, ROLL.ms);
+      return;
+    }
+    const nu = document.createElement('i'); nu.textContent = target;
+    cell.append(nu);
+    nu.animate([{ transform: `translateY(${up ? '' : '-'}${ROLL.rise})`, opacity: 0.2, filter: ROLL.blur },
+                { transform: 'none', opacity: 1, filter: 'blur(0)' }],
+               { duration: ROLL.ms, easing: ROLL.ease });
+  });
+}
+
+// 2026-12-17: match over arrives with its result rolling up into place (same roll as the score, slower, once)
+function rollInDigits(node) {
+  if (typeof node.animate !== 'function') return;
+  for (const t of [...node.childNodes].filter(n => n.nodeType === 3)) {
+    const frag = document.createDocumentFragment();
+    for (const ch of t.textContent) {
+      if (/\d/.test(ch)) { const d = document.createElement('span'); d.className = 'mo-dg'; d.textContent = ch; frag.append(d); }
+      else frag.append(ch);
+    }
+    t.replaceWith(frag);
+  }
+  node.querySelectorAll(':scope > .mo-dg').forEach((d, i) => d.animate(
+    [{ transform: `translateY(${ROLL.rise})`, opacity: 0, filter: ROLL.blur }, { transform: 'none', opacity: 1, filter: 'blur(0)' }],
+    { duration: 420, delay: 200 + i * 90, easing: ROLL.ease, fill: 'backwards' }));
+}
+
 // Clear feedback that a tap registered: the button flashes, the number pops,
 // Android phones vibrate (iPhones don't allow it from a web page).
 function tapFeedback(team) {
@@ -1042,7 +1471,7 @@ function tapFeedback(team) {
   const score = el(team === 1 ? 't1Score' : 't2Score');
   btn.classList.remove('flash'); score.classList.remove('pop');
   void btn.offsetWidth;
-  btn.classList.add('flash'); score.classList.add('pop');
+  btn.classList.add('flash');
   buzz(30);
 }
 
@@ -1051,6 +1480,7 @@ function addPoint(team) {
   if (team === 1) t1Score++; else t2Score++;
   timeoutOpen = false;
   logEvent();
+  setScore(el(team === 1 ? 't1Score' : 't2Score'), team === 1 ? t1Score : t2Score, true);
   tapFeedback(team);
   const [n1, n2] = teamNames();
   showSnack(`Point for ${team === 1 ? n1 : n2} (${t1Score}\u2011${t2Score})`);   // non-breaking hyphen: the score never splits
@@ -1058,10 +1488,20 @@ function addPoint(team) {
 el('t1Plus').addEventListener('click', () => addPoint(1));
 el('t2Plus').addEventListener('click', () => addPoint(2));
 
-// ---- UNDO bar: stays at the bottom the whole time there is something to undo, ----
+// ---- UNDO bar: shows the whole time there is something to undo, ----
 // and always says what UNDO will take back.
+// 2026-12-17: it sits in the page right under the screen's buttons (above "Something went
+// wrong?") instead of floating at the bottom, where it covered FINISH MATCH on small phones.
 let snackUndoFn = null;
+function placeSnack() {
+  const sec = el(STAGES[currentStage()]), bar = el('snack');
+  if (!sec || sec.hidden) return;
+  const more = sec.querySelector(':scope > details.more');
+  if (more) { if (bar.nextElementSibling !== more) sec.insertBefore(bar, more); }
+  else if (bar.parentNode !== sec || sec.lastElementChild !== bar) sec.appendChild(bar);
+}
 function showSnack(text, onUndo) {
+  placeSnack();
   snackUndoFn = onUndo || null;
   el('snackText').textContent = text;
   el('snack').classList.add('show');
@@ -1075,6 +1515,7 @@ function lastPointText() {
 }
 function refreshUndoBar(stage) {
   if (!['play', 'setbreak', 'matchover'].includes(stage)) { hideSnack(); return; }
+  placeSnack();
   if (snackUndoFn && timeoutOpen) return;                    // "Time-out started" bar: UNDO cancels it
   const t = (stage !== 'play' || !timeoutOpen) ? lastPointText() : null;
   if (t) { snackUndoFn = null; el('snackText').textContent = t; el('snack').classList.add('show'); }
@@ -1116,14 +1557,14 @@ el('timeoutBtn').addEventListener('click', () => {
     if (last) { last.endW = Date.now(); last.end_t = currentElapsed(); }
     timeoutOpen = false; stopTimeoutTimer();
     buzz(30); saveCheckpoint(); render(); refreshTimeoutBtn();
-    showSnack('Time-out over. Back to the game.', undoTimeoutOver);
+    showSnack('Time-out over', undoTimeoutOver);
     return;
   }
   timeouts.push({ t: currentElapsed(), w: Date.now(), set: currentSet });
   timeoutOpen = true; startTimeoutTimer();
   buzz(30);
   saveCheckpoint(); render(); refreshTimeoutBtn();
-  showSnack('Time-out started. Tap it again when play starts.', cancelTimeout);
+  showSnack('Time-out started', cancelTimeout);   // 2026-12-17: the amber button says what to do next; "tap it again" here read as "tap UNDO"
 });
 function refreshTimeoutBtn() {
   const b = el('timeoutBtn');
@@ -1132,7 +1573,7 @@ function refreshTimeoutBtn() {
   if (timeoutOpen) {
     const last = timeouts[timeouts.length - 1];
     const sec = last ? Math.max(0, Math.floor((Date.now() - last.w) / 1000)) : 0;
-    label = `Time-out ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    label = `Time-out ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` + (sec < 60 ? ' of 1:00' : '');   // 2026-12-17
     if (sec >= 60 && !timeoutBuzzed) { timeoutBuzzed = true; buzz([200, 120, 200]); }
   } else { stopTimeoutTimer(); }
   const tt = el('timeoutText');
@@ -1284,6 +1725,13 @@ function startMatchOverCountdown() {
   };
   el('moCount').classList.remove('done');
   el('moCountText').textContent = 'Keep the camera recording for the celebration';
+  const arc = el('moArc');
+  if (arc) {
+    arc.style.animation = 'none'; void arc.getBoundingClientRect();
+    arc.style.animation = reduceMotion.matches
+      ? `drain ${moEndsAt - Date.now()}ms steps(30, end) forwards`
+      : `drain ${moEndsAt - Date.now()}ms linear forwards`;
+  }
   tick(); moTimer = setInterval(tick, 500);
 }
 function stopMatchOverCountdown() { if (moTimer && moTimer !== 'done') clearInterval(moTimer); moTimer = null; }
@@ -1377,6 +1825,7 @@ confirmTap('newMatchBtn', () => DRIVE_URL ? 'Not uploaded to Google Drive yet. T
   clearCheckpoint();
   namesConfirmed = false;
   el('team2Name').value = '';
+  saveDraft(); // 2026-12-05: the next draft starts with an empty opponent.
   el('driveStatus').hidden = true;
   refreshLog(); refreshSetHistory();
   render();
@@ -1482,11 +1931,12 @@ function matchFilename() {
 // back to foreground until Drive confirms.
 // ===========================================================================
 const DRIVE_URL = '';
-const DRIVE_KEY = 'CHANGE-ME';   // rotated 2026-10-27 (must match SECRET_KEY in the Apps Script)
+
+const DRIVE_KEY = 'CHANGE-ME';   // must match SECRET_KEY if you configure your own upload service
 const PENDING_KEY = 'vbPendingUploads';
 const LASTSENT_KEY = 'vbLastSent';
 
-function loadPending() { try { return JSON.parse(localStorage.getItem(PENDING_KEY)) || []; } catch (e) { return []; } }
+function loadPending() { try { const v = JSON.parse(localStorage.getItem(PENDING_KEY)); return Array.isArray(v) ? v.filter(p => p && typeof p.filename === 'string' && p.match && typeof p.match === 'object') : []; } catch (e) { return []; } }
 function savePending(list) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch (e) {} }
 
 function showDriveStatus(kind, html) {
@@ -1507,18 +1957,20 @@ function queueDriveUpload() {
   flushDriveUploads(true);
 }
 
-let flushing = false;
+let flushing = false, driveRetryTimer = null, driveRetryDelay = 20000;
 async function flushDriveUploads(showProgress) {
   if (!DRIVE_URL || flushing) return;
   let list = loadPending();
   if (list.length === 0) return;
   flushing = true;
-  if (showProgress) showDriveStatus('info', `<span>Uploading the scores to Google Drive...</span>`);
+  clearTimeout(driveRetryTimer); driveRetryTimer = null;
+  let retryDelay = 0;
+  if (showProgress) showDriveStatus('info', `<span>Sending the scores to Google Drive…</span>`);
   try {
     for (const item of [...list]) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 25000);
-      let ok = false;
+      let ok = false, held = false;
       try {
         const res = await fetch(DRIVE_URL, {
           method: 'POST',
@@ -1528,29 +1980,34 @@ async function flushDriveUploads(showProgress) {
         });
         const reply = await res.json();
         ok = !!(reply && reply.ok);
+        held = !!(reply && reply.held);
       } catch (e) { ok = false; }
       finally { clearTimeout(timer); }
-      if (!ok) break;
-      list = list.filter(p => p.filename !== item.filename);
+      if (!ok) { retryDelay = driveRetryDelay; driveRetryDelay = Math.min(300000, driveRetryDelay * 2); break; }
+      driveRetryDelay = 20000;
+      // Read the current queue: another match may have been queued during fetch().
+      list = loadPending().filter(p => p.filename !== item.filename || JSON.stringify(p) !== JSON.stringify(item));
       savePending(list);
-      try { localStorage.setItem(LASTSENT_KEY, JSON.stringify({ filename: item.filename, at: Date.now() })); } catch (e) {}
+      try { localStorage.setItem(LASTSENT_KEY, JSON.stringify({ filename: item.filename, at: Date.now(), held })); } catch (e) {}
     }
   } finally { flushing = false; }
   refreshDriveStatus();
+  if (loadPending().length) driveRetryTimer = setTimeout(() => flushDriveUploads(false), retryDelay);
 }
 
 function refreshDriveStatus() {
   if (!DRIVE_URL) return;
   if (loadPending().length > 0) {
     showDriveStatus('warn',
-      `<span>Saved on this phone. It will upload to Google Drive by itself when there's internet.</span>` +
+      `<span>Saved on this phone. It will upload to Google Drive by itself when there’s internet.</span>` +
       `<button id="driveRetry"><span>Try again</span></button>`);
     return;
   }
   let last = null;
   try { last = JSON.parse(localStorage.getItem(LASTSENT_KEY)); } catch (e) {}
-  if (last && !running && events.length > 0) {
-    showDriveStatus('done', `<span>✓ Scores uploaded to Google Drive. You're all done. Thanks for keeping score!</span>`);
+  if (last && last.filename === matchFilename() && !running && events.length > 0) {
+    if (last.held) showDriveStatus('warn', `<span>Scores saved to Google Drive for review. A different file for this match already exists; check the held copy before making the video.</span>`);
+    else showDriveStatus('done', `<span>✓ Sent to Google Drive. Thanks!</span>`);
   }
 }
 window.addEventListener('online', () => flushDriveUploads(false));
@@ -1591,7 +2048,7 @@ el('saveMainBtn').addEventListener('click', saveMatchFile);
 if (!DRIVE_URL) {
   el('saveMainBtn').hidden = false; el('saveMore').hidden = true;
   el('saveMainBtn').textContent = 'Send the match file';   // it's already in Downloads; this opens the share menu
-  el('finishNote').innerHTML = 'Tap <b>FINISH MATCH</b>. The match file saves to this phone\'s Downloads.';
+  el('finishNote').innerHTML = 'Tap <b>Finish match</b>. The match file saves to this phone\'s Downloads.';
 }
 
 // ---- Message toast ----
@@ -1609,20 +2066,36 @@ function showToast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
 }
 
+// Remember the last home team entered on this device. A saved match
+// being restored still brings back its own names.
+// 2026-12-05: test names belong to their draft/match, never the remembered Our team default.
+function isTestTeam(t) { return /^(team\s+[ab]|test\s+(home|away))$/i.test(t.trim()); }
+try {
+  const t = localStorage.getItem('vbTeam1');
+  if (t && isTestTeam(t)) localStorage.removeItem('vbTeam1');
+  else if (t && t.trim()) el('team1Name').value = t;
+} catch (e) {}
+el('setupNext').addEventListener('click', () => {
+  try { const t = el('team1Name').value.trim(); if (namesConfirmed && t && !isTestTeam(t)) localStorage.setItem('vbTeam1', t); } catch (e) {}
+});
+
 // ===========================================================================
 // BOOT
 // ===========================================================================
 // Opened as a file (file:// or Android content://): the browser ties saved scores to that exact
 // file address, so they're lost if it changes, and the offline copy can't install. Say so.
 if (!/^https?:$/.test(location.protocol)) el('localFileWarn').hidden = false;
+probeStorage();
 checkForSavedMatch();
+restoreDraft();
+refreshNameNote();
 render();
 if (loadPending().length > 0) flushDriveUploads(false);
 // Offline copy of this page (sw.js), so it reopens with no signal in the gym.
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 <script>
-// 2026-11-09 (the owner): no long-press selection or copy menu outside the typing fields, and a long press on a
+// 2026-11-09: no long-press selection or copy menu outside the typing fields, and a long press on a
 // button still counts as exactly one tap when the finger lifts (some browsers drop the click after a long hold).
 (function () {
   const editable = el => el && el.closest && el.closest('input, textarea, [contenteditable]');
