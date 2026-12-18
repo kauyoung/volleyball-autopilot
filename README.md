@@ -13,7 +13,7 @@
   <a href="https://kauyoung.github.io/volleyball-autopilot/scorekeeper/volleyball-scorekeeper.html"><img alt="Try the scorekeeper" src="https://img.shields.io/badge/try_it-scorekeeper_app-0A84FF?logo=googlechrome&logoColor=white"></a>
 </p>
 
-https://github.com/user-attachments/assets/10376284-8d1b-4834-8e2c-f304ad9874b2
+https://github.com/user-attachments/assets/cee01ed7-f187-4295-8073-6294b59ecdcf
 
 <p align="center"><sub>43 seconds, start to finish: tap the score on the phone, get the finished video. Real match footage, blurred because the players are minors; team names are made up.</sub></p>
 
