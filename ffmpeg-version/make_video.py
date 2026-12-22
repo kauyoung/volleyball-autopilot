@@ -624,7 +624,8 @@ class Boards:
         try:
             from PIL import Image, ImageDraw, ImageFont
         except ImportError:
-            raise VideoError("Pillow is missing. Run python -m pip install -r requirements.txt.") from None
+            raise VideoError("Pillow is missing. On a Mac run: brew install pillow. "
+                             "On Windows run: python -m pip install Pillow. See README.md for more.") from None
         self.Image, self.Draw, self.Font = Image, ImageDraw.Draw, ImageFont.truetype
         self.names, self.work, self.sport = names, work, sport
         self.files, self.fonts = {}, {}

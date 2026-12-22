@@ -6,21 +6,23 @@ and set or match point on screen.
 
 ## Install
 
-You need Python 3.10 or newer, FFmpeg with `ffprobe`, and Pillow. Keep the
-bundled `fonts/` folder beside the script.
+You need Python 3.10 or newer, FFmpeg with `ffprobe`, and Pillow (it draws the
+scoreboard). Keep the bundled `fonts/` folder beside the script.
 
 - **Mac (Apple Silicon or Intel)** — In Terminal, run
-  `brew install python ffmpeg`. Use `python3` in the commands below.
+  `brew install python ffmpeg pillow`. Use `python3` in the commands below.
 - **Windows** — Install Python 3 and FFmpeg (for example,
   `winget install --id Gyan.FFmpeg -e`). Open a new PowerShell window and check
-  `python --version`, `ffmpeg -version`, and `ffprobe -version`.
-- **Linux** — Install Python 3 and FFmpeg through your distribution's package
-  manager. Use `python3` in the commands below.
+  `python --version`, `ffmpeg -version`, and `ffprobe -version`. Then run
+  `python -m pip install Pillow`.
+- **Linux** — Install Python 3, FFmpeg and Pillow (often called `python3-pil` or
+  `python3-pillow`) through your distribution's package manager. Use `python3`
+  in the commands below.
 
-From this folder, run `python -m pip install -r requirements.txt`. If your
-Python installation requires a virtual environment, run
-`python -m venv .venv` first and use `.venv/bin/python` on Mac or Linux, or
-`.\.venv\Scripts\python.exe` on Windows, in place of `python`.
+If the script still says Pillow is missing, make a private Python setup in this
+folder with `python3 -m venv .venv`, then
+`.venv/bin/python -m pip install -r requirements.txt`, and use
+`.venv/bin/python` in place of `python3`.
 
 ## Check sync and make the video
 
