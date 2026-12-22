@@ -147,7 +147,8 @@ timestamped scoring events.
   software encoding (`libx264`) instead, or every conversion will fail.
 - The `.bat` / `.ps1` conversion tooling is Windows-specific. The Lua
   scripts and the scorekeeper web app are platform-independent (Resolve's
-  scripting console and any browser).
+  scripting console and any browser). `tools/render-overlay.py` is macOS-specific
+  (uses AppKit via `osascript` plus `ffmpeg`).
 
 ## Manual workflow (free Resolve)
 
@@ -256,6 +257,52 @@ to find every line that needs a personal value.
    YouTube chapters need at least three timestamps, starting at 0:00 — for
    a two-set match add a third (e.g. "Match point").
 
+## Standalone overlay on macOS (`ffmpeg`)
+
+If you already have a match JSON file and want to burn the scoreboard overlay
+straight onto a video on macOS without DaVinci Resolve, use
+`tools/render-overlay.py`. It renders one transparent RGBA PNG per distinct
+scoreboard state with native AppKit (no pip packages required) and composites
+them in a single `ffmpeg` pass using `h264_videotoolbox` (with automatic
+fallback to `libx264`), copying audio untouched.
+
+```bash
+# Default (volleyball)
+python3 tools/render-overlay.py input.mp4 match.json output.mp4
+
+# Use a built-in preset or a config from resolve-scripts/sports/
+python3 tools/render-overlay.py input.mp4 match.json output.mp4 --sport badminton
+python3 tools/render-overlay.py input.mp4 match.json output.mp4 --sport resolve-scripts/sports/basketball.lua
+
+# Quick preview with timing offset and custom serve icon / Team 1 logo
+python3 tools/render-overlay.py input.mp4 match.json preview.mp4 \
+  --sport badminton --start 90 --duration 20 --offset 1.5 \
+  --serve-icon path/to/shuttlecock.png --logo path/to/logo.png
+```
+
+Requires `ffmpeg` and `ffprobe` on `PATH`. Match JSON files can also carry an
+optional inline `"sport": { ... }` object (for example,
+`"sport": { "show_serve": false }` to hide the serve indicator).
+
+## Multi-sport configs
+
+The Resolve scripts in `resolve-scripts/` default to volleyball, and now read
+optional sport-specific configs from `resolve-scripts/sports/` via
+`_G.SCOREBOARD_SPORT` (or `SPORT_CONFIG` in `run-overlay.lua`):
+
+- `resolve-scripts/sports/volleyball.lua` — default behavior (`SET` / `SETS`, 25/15 win by 2, `SET POINT` / `MATCH POINT`, pop on `+1`).
+- `resolve-scripts/sports/badminton.lua` — `GAME` / `GAMES`, 21/21 win by 2, `GAME POINT` / `MATCH POINT`, `auto_align_sets = false`.
+- `resolve-scripts/sports/basketball.lua` — `Q`, hides `SETS`, serve icon, and point tags, pops on any score increase (`+1`/`+2`/`+3`), `auto_align_sets = false`.
+
+Each config is a plain Lua table (`return { ... }`) controlling labels
+(`period_label`, `sets_label`, `point_tag_set`, `point_tag_match`), visibility
+(`show_sets`, `show_serve`, `show_point_tags`), icons and colours (`serve_icon`,
+`team1_rgb`, `team2_rgb`), scoring rules (`sets_to_win`, `set_target`,
+`decider_target`, `decider_from_set`, `win_by`), animation (`pop_mode`:
+`"plus1"`, `"increase"`, or `"none"`), and layout (`names_uppercase`,
+`pill_style`, `bar_width`, `auto_align_sets`). Both `resolve-scripts/` and
+`tools/render-overlay.py` accept these files.
+
 ## Google Drive auto-upload (optional)
 
 <details>
@@ -331,11 +378,13 @@ Turn it off with `AUTO_ALIGN_SETS = false`.
 | `footage-conversion/convert-footage.bat` | Double-click-to-run converter. Finds the newest dated match folder, converts every `DJI_*.mov`/`.mp4` from HEVC to H.264 (hardware-accelerated), preserves exact filenames, keeps the originals in a `raw_originals` backup folder. Safe to re-run — skips anything already converted. |
 | `footage-conversion/convert-one.ps1` | Helper script `convert-footage.bat` calls per clip — shows a live percent/ETA progress bar during conversion. Not meant to be run by hand. |
 | `resolve-scripts/assemble-match.lua` | Run once per match from Resolve's Console. Imports every clip from the newest match folder and builds a gap-free timeline at the right resolution/frame rate. Prints a verification report — total length vs. sum of source clips, and a chapter-order sanity check — so a bad import shows up as text instead of a silent, drifting overlay. |
-| `resolve-scripts/build-scoreboard.lua` | Builds the entire scoreboard's Fusion node graph from scratch: bar, score cells, team names, sets, serve indicator, "SET n" tab, SET POINT / MATCH POINT tags, optional team logo, outline, sheen, drop shadow and an overall fade. Team names are anchored on their outer edge, so both sit the same distance from the ends of the bar whatever their length. Look is configurable at the top (`BAR_WIDTH`, `BAR_RAISE`, `PILL_STYLE`, fonts, colours). Run once per match. |
-| `resolve-scripts/apply-match.lua` | Reads a match JSON file (see below) and writes keyframes onto the nodes `build-scoreboard.lua` created — score, sets, set number and serve indicator as instant "step" changes, plus the motion (score/sets pops, SET POINT / MATCH POINT tags worked out from the score, set-change dips, fade in/out). Also sets the team names from the file and **automatically re-aligns each set to its clip join** (see below). |
-| `resolve-scripts/run-overlay.lua` | Convenience wrapper — runs `build-scoreboard.lua` then `apply-match.lua` back to back. |
+| `resolve-scripts/build-scoreboard.lua` | Builds the entire scoreboard's Fusion node graph from scratch: bar, score cells, team names, sets, serve indicator, "SET n" tab, SET POINT / MATCH POINT tags, optional team logo, outline, sheen, drop shadow and an overall fade. Team names are anchored on their outer edge, so both sit the same distance from the ends of the bar whatever their length. Reads optional sport configs via `_G.SCOREBOARD_SPORT` (defaults to volleyball). Run once per match. |
+| `resolve-scripts/apply-match.lua` | Reads a match JSON file (see below) and writes keyframes onto the nodes `build-scoreboard.lua` created — score, sets, set number and serve indicator as instant "step" changes, plus the motion (score/sets pops, SET POINT / MATCH POINT tags worked out from the score, set-change dips, fade in/out). Also sets the team names from the file, honors optional sport configs via `_G.SCOREBOARD_SPORT` (and `match.format`), works cross-platform on Windows and macOS, and **automatically re-aligns each set to its clip join** (see below). |
+| `resolve-scripts/run-overlay.lua` | Convenience wrapper — runs `build-scoreboard.lua` then `apply-match.lua` back to back, with optional `SPORT_CONFIG` and `MATCH_FILE` overrides. |
+| `resolve-scripts/sports/*.lua` | Sport-specific configuration tables (`volleyball.lua`, `badminton.lua`, `basketball.lua`) shared by the Resolve scripts and `tools/render-overlay.py`. |
 | `scorekeeper/volleyball-scorekeeper.html` | Self-contained scorekeeping web app with a guided, one-screen-at-a-time flow in plain words, simple enough for a stand-in parent: who's playing → start recording on the camera + START → two giant team buttons with an UNDO bar that stays at the bottom → set-over screen (stop the camera for the break) → a 30-second countdown → FINISH MATCH. Timestamps every event, survives the page being closed mid-match, and exports the JSON file the Lua scripts consume — or sends it to Google Drive automatically (below). A **Time-out** button (tap again for "Time-out over"; UNDO cancels) records time-outs so the automated workflow can cut them out. It also silently notes when the page goes to the background and comes back, so the workflow can double-check the camera's clock. |
 | `scorekeeper/scorekeeper-drive-upload.gs` | Optional Google Apps Script "web app" that receives the match file from the scorekeeper and saves it into a Drive folder, so nobody has to export or email anything. |
+| `tools/render-overlay.py` | Standalone macOS + `ffmpeg` overlay renderer: applies a match JSON file (with optional `--sport` preset or config) straight to a video without DaVinci Resolve, using native AppKit via `osascript` and `h264_videotoolbox` (with `libx264` fallback). |
 | `tools/make-thumbnail.py` | Builds a 1280×720 YouTube thumbnail from the match file and a frame of the finished video: date, team names, team logo, and one score tile per set. |
 | `assets/volleyball-serve-icon-bold.png` | The serve-indicator icon `build-scoreboard.lua` places on whichever team is serving (bold version, used by default). `volleyball-serve-icon.png` is the original thin-line version. |
 | `docs/fusion-scoreboard-walkthrough.md` | Manual, click-by-click guide to building the same scoreboard graph by hand in Fusion — useful for understanding what the script automates, or for customizing the look yourself. |
