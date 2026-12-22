@@ -20,6 +20,15 @@
 --]]
 
 local BASE = "C:/Users/YOURNAME/scoreboard-pipeline/"
+-- Optional overrides:
+--   SPORT_CONFIG: path to a sport config lua file (e.g. BASE .. "sports/badminton.lua"),
+--                 or nil for default volleyball behavior.
+--   MATCH_FILE:   full path to a specific match .json (or nil to auto-find).
+local SPORT_CONFIG = rawget(_G, "SCOREBOARD_SPORT")
+local MATCH_FILE   = rawget(_G, "SCOREBOARD_MATCH_FILE")
+
+if SPORT_CONFIG ~= nil then _G.SCOREBOARD_SPORT = SPORT_CONFIG end
+if MATCH_FILE ~= nil and MATCH_FILE ~= "" then _G.SCOREBOARD_MATCH_FILE = MATCH_FILE end
 
 print("=====================================================")
 print(" Step 1 of 2 — building the scoreboard graph")

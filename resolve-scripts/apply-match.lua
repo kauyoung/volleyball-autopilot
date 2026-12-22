@@ -72,7 +72,30 @@ local EXTRA_OFFSET_SEC = 0.0
 -- join. Only applied when the number of joins matches the number of set breaks
 -- (i.e. the camera was only stopped between sets) and no shift is bigger than
 -- ALIGN_MAX_SEC. The match file itself is never modified.
-local AUTO_ALIGN_SETS = true
+local SEP = package.config:sub(1, 1)   -- "\\" on Windows, "/" on macOS/Linux
+local function loadSportConfig(v)
+  if type(v) == "table" then return v end
+  if type(v) == "string" and v ~= "" then
+    local ok, cfg = pcall(dofile, v)
+    if ok and type(cfg) == "table" then return cfg end
+    print("WARNING: could not load sport config '" .. v .. "' — using volleyball defaults.")
+  end
+  return {}
+end
+local SPORT = loadSportConfig(rawget(_G, "SCOREBOARD_SPORT"))
+local function opt(key, default)
+  if SPORT[key] == nil then return default end
+  return SPORT[key]
+end
+
+local PERIOD_LABEL    = tostring(opt("period_label", "SET"))
+local SHOW_SETS       = opt("show_sets", true)
+local SHOW_SERVE      = opt("show_serve", SPORT.serve_icon ~= false)
+local POINT_TAG_SET   = tostring(opt("point_tag_set", "SET POINT"))
+local POINT_TAG_MATCH = tostring(opt("point_tag_match", "MATCH POINT"))
+local POP_MODE        = tostring(opt("pop_mode", "plus1"))   -- "plus1" | "increase" | "none"
+
+local AUTO_ALIGN_SETS = opt("auto_align_sets", true)
 local ALIGN_MAX_SEC   = 20
 
 local CLEAR_FIRST = true   -- remove existing keyframes before writing new ones
@@ -192,7 +215,7 @@ end
 -- Find the newest .json in MATCH_FOLDER unless a file was named explicitly.
 local function newestMatchFile(folder)
   local items
-  local ok = pcall(function() items = bmd.readdir(folder .. "\\*.json") end)
+  local ok = pcall(function() items = bmd.readdir(folder .. SEP .. "*.json") end)
   if not ok or type(items) ~= "table" then return nil end
 
   local bestName, bestTime
@@ -206,14 +229,14 @@ local function newestMatchFile(folder)
       end
     end
   end
-  if bestName then return folder .. "\\" .. bestName end
+  if bestName then return folder .. SEP .. bestName end
 end
 
 -- Newest dated subfolder of the match root, so the export can sit with the
 -- footage it belongs to.
 local function newestSubfolder(root)
   local items
-  local ok = pcall(function() items = bmd.readdir(root .. "\\*") end)
+  local ok = pcall(function() items = bmd.readdir(root .. SEP .. "*") end)
   if not ok or type(items) ~= "table" then return nil end
 
   local bestName, bestStamp
@@ -226,7 +249,7 @@ local function newestSubfolder(root)
       end
     end
   end
-  if bestName then return root .. "\\" .. bestName end
+  if bestName then return root .. SEP .. bestName end
 end
 
 if MATCH_FILE == "" then
@@ -500,7 +523,7 @@ for _, e in ipairs(match.events) do
   sc2[#sc2 + 1]     = { f, tostring(e.score2) }
   st1[#st1 + 1]     = { f, tostring(e.sets1) }
   st2[#st2 + 1]     = { f, tostring(e.sets2) }
-  setNo[#setNo + 1] = { f, "SET " .. tostring(e.set) }
+  setNo[#setNo + 1] = { f, PERIOD_LABEL .. " " .. tostring(e.set) }
   srv1[#srv1 + 1]   = { f, (e.serve == 1) and 1 or 0 }
   srv2[#srv2 + 1]   = { f, (e.serve == 2) and 1 or 0 }
 end
@@ -520,13 +543,17 @@ local counts = {}
 -- its own frame instead of drifting to the midpoint.
 counts["Team1Score"] = animate(tool("Team1Score"), "StyledText", sc1, "Team1Score", true)
 counts["Team2Score"] = animate(tool("Team2Score"), "StyledText", sc2, "Team2Score", true)
-counts["Team1Sets"]  = animate(tool("Team1Sets"),  "StyledText", st1, "Team1Sets", true)
-counts["Team2Sets"]  = animate(tool("Team2Sets"),  "StyledText", st2, "Team2Sets", true)
+if SHOW_SETS and comp:FindTool("Team1Sets") then
+  counts["Team1Sets"]  = animate(tool("Team1Sets"),  "StyledText", st1, "Team1Sets", true)
+  counts["Team2Sets"]  = animate(tool("Team2Sets"),  "StyledText", st2, "Team2Sets", true)
+end
 counts["SetNumber"]  = animate(tool("SetNumber"),  "StyledText", setNo, "SetNumber", true)
 -- stepHold = true: Blend is numeric, so without a held key it would ramp the
 -- serve ball in and out rather than switching it.
-counts["Team1Serve"] = animate(tool("Team1ServeMerge"), "Blend", srv1, "Team1ServeMerge", true)
-counts["Team2Serve"] = animate(tool("Team2ServeMerge"), "Blend", srv2, "Team2ServeMerge", true)
+if SHOW_SERVE and comp:FindTool("Team1ServeMerge") then
+  counts["Team1Serve"] = animate(tool("Team1ServeMerge"), "Blend", srv1, "Team1ServeMerge", true)
+  counts["Team2Serve"] = animate(tool("Team2ServeMerge"), "Blend", srv2, "Team2ServeMerge", true)
+end
 
 --------------------------------------------------------------------------------
 -- SET POINT / MATCH POINT TAGS (2026-09-26)
@@ -537,8 +564,14 @@ counts["Team2Serve"] = animate(tool("Team2ServeMerge"), "Blend", srv2, "Team2Ser
 -- 25-24 SET POINT again (for whoever leads). Nothing shows once the set is won
 -- or at 0-0. Rules match the scorekeeper's setTarget() (best of 3, set 3 to 15).
 --------------------------------------------------------------------------------
-local SETS_TO_WIN = 2
-local function setTarget(setNo) return (setNo >= 3) and 15 or 25 end
+local FMT = type(match.format) == "table" and match.format or {}
+local FMT_BEST = (FMT.mode or "best") == "best"
+local SETS_TO_WIN = tonumber(opt("sets_to_win", 2))
+local FMT_PTS = tonumber(FMT.pts) or tonumber(opt("set_target", 25))
+local FMT_DECIDER = tonumber(FMT.decider) or tonumber(opt("decider_target", 15))
+local DECIDER_FROM = tonumber(opt("decider_from_set", 3))
+local WIN_BY = tonumber(opt("win_by", 2))
+local function setTarget(setNo) return (FMT_BEST and setNo >= DECIDER_FROM) and FMT_DECIDER or FMT_PTS end
 
 local tagOn  = { {}, {} }
 local tagTxt = { {}, {} }
@@ -549,15 +582,15 @@ for _, e in ipairs(match.events) do
   local sets = { tonumber(e.sets1) or 0,  tonumber(e.sets2) or 0 }
   local target = setTarget(tonumber(e.set) or 1)
   local hi, lo = math.max(sc[1], sc[2]), math.min(sc[1], sc[2])
-  local setOver = hi >= target and (hi - lo) >= 2
+  local setOver = hi >= target and (hi - lo) >= WIN_BY
   for t = 1, 2 do
     local me, them = sc[t], sc[3 - t]
-    local sp = (not setOver) and (me + 1 >= target) and ((me + 1) - them >= 2)
+    local sp = (not setOver) and (me + 1 >= target) and ((me + 1) - them >= WIN_BY)
     -- sets[t] is sets already won; if this set is won too, is that the match?
-    local mp = sp and (sets[t] + 1 >= SETS_TO_WIN)
+    local mp = sp and FMT_BEST and (sets[t] + 1 >= SETS_TO_WIN)
     tagOn[t][#tagOn[t] + 1] = { f, sp and 1 or 0 }
     if sp then
-      tagTxt[t][#tagTxt[t] + 1] = { f, mp and "MATCH POINT" or "SET POINT" }
+      tagTxt[t][#tagTxt[t] + 1] = { f, mp and POINT_TAG_MATCH or POINT_TAG_SET }
       tagMoments = tagMoments + 1
     end
   end
@@ -645,14 +678,13 @@ end
 -- equal values on both sides the slope is zero, so the number sits perfectly
 -- still between points instead of drifting a few percent.
 --------------------------------------------------------------------------------
-local SCORE_POP        = true
+local SCORE_POP        = (POP_MODE ~= "none")
 local SCORE_POP_SCALE  = 1.18
 local SCORE_POP_SEC    = 0.30
 local SCORE_TINT_SEC   = 0.60
 local TEAM_RGB = {
-  { 0.439, 0.835, 0.286 },   -- #70D549 team 1 green  (same as build-scoreboard)
-  { 0.42,  0.74,  1.00  },   -- #6BBDFF team 2 sky blue (club blue #0A84FF was too dark
-                             -- on the grey score panel; matches TAG_TEXT_BLUE, 2026-09-27)
+  opt("team1_rgb", { 0.439, 0.835, 0.286 }),   -- #70D549 team 1 green  (same as build-scoreboard)
+  opt("team2_rgb", { 0.42,  0.74,  1.00  }),   -- #6BBDFF team 2 sky blue (matches TAG_TEXT_BLUE)
 }
 
 local function popFrames(team)
@@ -660,7 +692,9 @@ local function popFrames(team)
   local key = "score" .. team
   for _, e in ipairs(match.events) do
     local s = tonumber(e[key]) or 0
-    if prevScore ~= nil and e.set == prevSet and s == prevScore + 1 then
+    local trigger = (prevScore ~= nil and e.set == prevSet)
+                    and ((POP_MODE == "increase" and s > prevScore) or (POP_MODE ~= "increase" and s == prevScore + 1))
+    if trigger then
       out[#out + 1] = frameOf(e.t)
     end
     prevScore, prevSet = s, e.set
@@ -827,10 +861,10 @@ end
 
 local NAME_CHAR_W  = 0.0115   -- Barlow Condensed Bold CAPS at 0.037 (measured 0.0110–0.0112 on a 4K render)
 -- Keep in step with build-scoreboard.lua: names shown in capitals.
-local NAMES_UPPERCASE = true
+local NAMES_UPPERCASE = opt("names_uppercase", true)
 local NAME_MARGIN  = 0.020    -- gap from the end of the bar to the text
 -- Keep BAR_WIDTH in step with build-scoreboard.lua (0.75 until 2026-09-25).
-local BAR_WIDTH    = 0.85
+local BAR_WIDTH    = opt("bar_width", 0.85)
 local BAR_L, BAR_R = 0.5 - BAR_WIDTH / 2, 0.5 + BAR_WIDTH / 2
 -- Keep these in step with build-scoreboard.lua. Names are edge-anchored now
 -- (2026-09-25), so these only correct the font's side bearings: 40px from
@@ -934,8 +968,17 @@ if AUTO_ALIGN_SETS then
   for _, n in ipairs(alignNotes) do say(" Set alignment: " .. n) end
 end
 say("")
-for _, k in ipairs({"Team1Score", "Team2Score", "Team1Sets", "Team2Sets",
-                    "SetNumber", "Team1Serve", "Team2Serve"}) do
+local countKeys = {"Team1Score", "Team2Score"}
+if SHOW_SETS and comp:FindTool("Team1Sets") then
+  countKeys[#countKeys + 1] = "Team1Sets"
+  countKeys[#countKeys + 1] = "Team2Sets"
+end
+countKeys[#countKeys + 1] = "SetNumber"
+if SHOW_SERVE and comp:FindTool("Team1ServeMerge") then
+  countKeys[#countKeys + 1] = "Team1Serve"
+  countKeys[#countKeys + 1] = "Team2Serve"
+end
+for _, k in ipairs(countKeys) do
   say(string.format("   %-12s %d keyframes", k, counts[k] or 0))
 end
 
@@ -948,19 +991,23 @@ say("")
 say(" Verification — values should differ between the two frames:")
 say("   Team1Score      " .. verify("Team1Score", "StyledText", firstF, lastF))
 say("   Team2Score      " .. verify("Team2Score", "StyledText", firstF, lastF))
-say("   Team1Sets       " .. verify("Team1Sets",  "StyledText", firstF, lastF))
-say("   Team2Sets       " .. verify("Team2Sets",  "StyledText", firstF, lastF))
+if SHOW_SETS and comp:FindTool("Team1Sets") then
+  say("   Team1Sets       " .. verify("Team1Sets",  "StyledText", firstF, lastF))
+  say("   Team2Sets       " .. verify("Team2Sets",  "StyledText", firstF, lastF))
+end
 say("   SetNumber       " .. verify("SetNumber",  "StyledText", firstF, lastF))
-say("   Team1ServeMerge " .. verify("Team1ServeMerge", "Blend", firstF, lastF))
-say("   Team2ServeMerge " .. verify("Team2ServeMerge", "Blend", firstF, lastF))
+if SHOW_SERVE and comp:FindTool("Team1ServeMerge") then
+  say("   Team1ServeMerge " .. verify("Team1ServeMerge", "Blend", firstF, lastF))
+  say("   Team2ServeMerge " .. verify("Team2ServeMerge", "Blend", firstF, lastF))
+end
 for _, line in ipairs(popCheck) do say("   " .. line) end
 for _, line in ipairs(polishNotes) do say("   Polish: " .. line) end
 if comp:FindTool("Team1TagMerge") then
   -- (No verify() sample here: tags are on for a few seconds per set, so 9
   -- evenly spaced samples would nearly always miss them and cry "STATIC".)
-  say(string.format("   Point tags: SET/MATCH POINT showing after %d event(s)", tagMoments))
+  say(string.format("   Point tags: %s/%s showing after %d event(s)", POINT_TAG_SET, POINT_TAG_MATCH, tagMoments))
 else
-  say("   Point tags: not built (SHOW_POINT_TAGS off in build-scoreboard.lua)")
+  say("   Point tags: not built (show_point_tags off)")
 end
 
 if #problems > 0 then

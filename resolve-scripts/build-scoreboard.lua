@@ -40,10 +40,33 @@
 -- CONFIG
 --------------------------------------------------------------------------------
 
+local IS_WIN = (package.config:sub(1, 1) == "\\")
+local function loadSportConfig(v)
+  if type(v) == "table" then return v end
+  if type(v) == "string" and v ~= "" then
+    local ok, cfg = pcall(dofile, v)
+    if ok and type(cfg) == "table" then return cfg end
+    print("WARNING: could not load sport config '" .. v .. "' — using volleyball defaults.")
+  end
+  return {}
+end
+local SPORT = loadSportConfig(rawget(_G, "SCOREBOARD_SPORT"))
+local function opt(key, default)
+  if SPORT[key] == nil then return default end
+  return SPORT[key]
+end
+
 -- 2026-09-27: bolder version (strokes ~35% thicker) so the ball matches the
 -- weight of the bold text around it. The original thin icon is still there as
 -- volleyball-serve-icon.png if we ever want it back.
-local SERVE_ICON_PATH = [[C:\Users\YOURNAME\Documents\Resolve Assets\volleyball-serve-icon-bold.png]]
+local SERVE_ICON_PATH = (type(SPORT.serve_icon) == "string" and SPORT.serve_icon ~= "")
+                        and SPORT.serve_icon
+                        or [[C:\Users\YOURNAME\Documents\Resolve Assets\volleyball-serve-icon-bold.png]]
+local SHOW_SERVE = opt("show_serve", SPORT.serve_icon ~= false)
+local SHOW_SETS  = opt("show_sets", true)
+local PERIOD_LABEL  = tostring(opt("period_label", "SET"))
+local SETS_LABEL    = tostring(opt("sets_label", "SETS"))
+local POINT_TAG_SET = tostring(opt("point_tag_set", "SET POINT"))
 
 -- auto-overlay.lua fills these in from the match JSON automatically (via the
 -- SCOREBOARD_TEAM1/2 globals). The values below are only used when this
@@ -53,7 +76,7 @@ local TEAM2_NAME = rawget(_G, "SCOREBOARD_TEAM2") or "Opponent"
 
 -- Team names are shown in capitals (broadcast style), whatever was typed in
 -- the scorekeeper. Keep in step with NAMES_UPPERCASE in apply-match.lua.
-local NAMES_UPPERCASE = true
+local NAMES_UPPERCASE = opt("names_uppercase", true)
 if NAMES_UPPERCASE then TEAM1_NAME, TEAM2_NAME = TEAM1_NAME:upper(), TEAM2_NAME:upper() end
 
 -- 2026-09-26: switched from Gotham to Barlow Condensed (free, Google Fonts,
@@ -71,7 +94,7 @@ local NAME_FONT_STYLE = "Bold"
 -- Was 0.75; 0.85 gives each team-name cell 0.05 more (~135px at 4K after the
 -- 0.70 scale). The score/sets cells in the middle don't move — only the two
 -- outer name cells grow. Keep in step with BAR_WIDTH in apply-match.lua.
-local BAR_WIDTH = 0.85
+local BAR_WIDTH = opt("bar_width", 0.85)
 
 local CLEAR_EXISTING = true    -- true = delete every node except MediaOut1 first
 
@@ -93,7 +116,7 @@ local PILL_ABOVE = true
 --            score cell and the same grey, so it reads as the score box's
 --            header; SET POINT tags become matching tabs on the name cells
 -- _G.SCOREBOARD_PILL_STYLE overrides this for design previews.
-local PILL_STYLE = rawget(_G, "SCOREBOARD_PILL_STYLE") or "tab"   -- chosen 2026-09-27
+local PILL_STYLE = rawget(_G, "SCOREBOARD_PILL_STYLE") or opt("pill_style", "tab")   -- chosen 2026-09-27
 local BAR_TOP    = 0.115 + 0.0575            -- top edge of the bar (pre-MasterSize)
 local TAB_H      = 0.052
 -- The SET tab must be EXACTLY the score cell's shade, or the outline/separator
@@ -130,9 +153,9 @@ local SHADOW_ALPHA  = 0.60
 
 -- SET POINT / MATCH POINT tags (approved 2026-09-26: style "text" = dark pill,
 -- words in the team colour). apply-match.lua switches them on and off.
-local SHOW_POINT_TAGS = true
+local SHOW_POINT_TAGS = opt("show_point_tags", true)
 local TAG_STYLE       = "text"
-local TAG_TEXT_BLUE   = { 0.42, 0.74, 1.00 }   -- #6BBDFF — same as BLUE (one blue everywhere)
+local TAG_TEXT_BLUE   = opt("team2_rgb", { 0.42, 0.74, 1.00 })   -- #6BBDFF — same as BLUE (one blue everywhere)
 -- Design previews only: _G.SCOREBOARD_TAG_PREVIEW = { side=1|2, text=..., style=... }
 local TAG_PREVIEW = rawget(_G, "SCOREBOARD_TAG_PREVIEW")
 
@@ -149,11 +172,11 @@ local OVERALL_SIZE = 0.70
 local SERVE_SIZE = 0.14
 
 -- Club colours (from the brief — locked, don't change)
-local GREEN = { 0.439, 0.835, 0.286 }   -- #70D549  home team
+local GREEN = opt("team1_rgb", { 0.439, 0.835, 0.286 })   -- #70D549  home team
 -- 2026-09-27: one blue everywhere Was the club blue #0A84FF, which
 -- was too dark to read as text; sky blue #6BBDFF is now used for the accent
 -- line, tag words and score flash alike.
-local BLUE  = { 0.42,  0.74,  1.00  }   -- #6BBDFF  opponent
+local BLUE  = opt("team2_rgb", { 0.42,  0.74,  1.00  })   -- #6BBDFF  opponent
 local BLACK = { 0.008, 0.012, 0.012 }   -- #020303  club black
 local WHITE = { 1.0,   1.0,   1.0   }
 
@@ -387,11 +410,13 @@ place(plate("SepRight", WHITE, 0.16,
 -- These sit 0.027 from the SETS columns (0.406 / 0.594) — exactly the same gap
 -- the SETS columns have to the score separators at 0.433 / 0.567 — so each
 -- SETS block is optically centred in its own cell.
-place(plate("SepNameLeft", WHITE, 0.16,
-      { w = 0.0008, h = 0.115, x = 0.379, y = 0.115 }, COL + 4, ROW + 4))
+if SHOW_SETS then
+  place(plate("SepNameLeft", WHITE, 0.16,
+        { w = 0.0008, h = 0.115, x = 0.379, y = 0.115 }, COL + 4, ROW + 4))
 
-place(plate("SepNameRight", WHITE, 0.16,
-      { w = 0.0008, h = 0.115, x = 0.621, y = 0.115 }, COL + 4, ROW + 6))
+  place(plate("SepNameRight", WHITE, 0.16,
+        { w = 0.0008, h = 0.115, x = 0.621, y = 0.115 }, COL + 4, ROW + 6))
+end
 
 -- Step 4 — team accent bars -----------------------------------------------
 -- 2026-09-27: thicker and taller (was 0.0016 x 0.052) — the thin short lines
@@ -527,18 +552,20 @@ place(name2)
 -- SETS caption sits at 0.139 with the count at 0.101. The walkthrough's
 -- 0.132 / 0.106 left only a hairline of air between the caption and the
 -- number below it, which read as cramped rather than as a pair.
-local l1 = text("Team1SetsLabel", "SETS", 0.016, WHITE, 0.45, 0.406, 0.139, COL + 9,  ROW + 2)
-setv(l1, "CharacterSpacing", 1.25)
-place(l1)
+if SHOW_SETS then
+  local l1 = text("Team1SetsLabel", SETS_LABEL, 0.016, WHITE, 0.45, 0.406, 0.139, COL + 9,  ROW + 2)
+  setv(l1, "CharacterSpacing", 1.25)
+  place(l1)
 
-place(text("Team1Sets", "0", 0.043, WHITE, 1.0, 0.406, 0.101, COL + 10, ROW + 2), "Team1SetsMerge")
+  place(text("Team1Sets", "0", 0.043, WHITE, 1.0, 0.406, 0.101, COL + 10, ROW + 2), "Team1SetsMerge")
 
-local l2 = text("Team2SetsLabel", "SETS", 0.016, WHITE, 0.45, 0.594, 0.139, COL + 11, ROW + 2)
-setv(l2, "CharacterSpacing", 1.25)
-place(l2)
+  local l2 = text("Team2SetsLabel", SETS_LABEL, 0.016, WHITE, 0.45, 0.594, 0.139, COL + 11, ROW + 2)
+  setv(l2, "CharacterSpacing", 1.25)
+  place(l2)
 
--- Merges are named so apply-match.lua can fade them (set-change dip).
-place(text("Team2Sets",  "0", 0.043, WHITE, 1.0, 0.594, 0.101, COL + 12, ROW + 2), "Team2SetsMerge")
+  -- Merges are named so apply-match.lua can fade them (set-change dip).
+  place(text("Team2Sets",  "0", 0.043, WHITE, 1.0, 0.594, 0.101, COL + 12, ROW + 2), "Team2SetsMerge")
+end
 place(text("Team1Score", "0", 0.076, WHITE, 1.0, 0.466, 0.115, COL + 13, ROW + 2), "Team1ScoreMerge")
 place(text("Team2Score", "0", 0.076, WHITE, 1.0, 0.534, 0.115, COL + 14, ROW + 2), "Team2ScoreMerge")
 
@@ -549,7 +576,7 @@ place(text("Team2Score", "0", 0.076, WHITE, 1.0, 0.534, 0.115, COL + 14, ROW + 2
 local function serveBall(name, col)
   local ld = add("Loader", name, col, ROW + 3)
   if not ld then return nil end
-  pcall(function() ld.Clip[1] = SERVE_ICON_PATH end)
+  pcall(function() ld.Clip[1] = IS_WIN and (SERVE_ICON_PATH:gsub("/", "\\")) or SERVE_ICON_PATH end)
 
   local tr = add("Transform", name .. "Xf", col, ROW + 2)
   if not tr then return ld end
@@ -576,11 +603,13 @@ end
 -- ball moves left and the right ball moves right, away from its own divider.
 -- These coordinates are applied BEFORE the MasterSize Transform, so 5 finished
 -- pixels is 5 / (3840 * OVERALL_SIZE) = 0.00186, not 5 / 3840.
-place(serveBall("Team1Serve", COL + 15), "Team1ServeMerge", 0.0)
-serveAt("Team1ServeMerge", 0.3631)
+if SHOW_SERVE then
+  place(serveBall("Team1Serve", COL + 15), "Team1ServeMerge", 0.0)
+  serveAt("Team1ServeMerge", 0.3631)
 
-place(serveBall("Team2Serve", COL + 16), "Team2ServeMerge", 0.0)
-serveAt("Team2ServeMerge", 0.6369)
+  place(serveBall("Team2Serve", COL + 16), "Team2ServeMerge", 0.0)
+  serveAt("Team2ServeMerge", 0.6369)
+end
 
 -- Team 1 logo (only if a logo file exists for this team) -------------------
 -- Same Loader -> Transform -> Merge pattern as the serve balls: Size on the
@@ -588,7 +617,7 @@ serveAt("Team2ServeMerge", 0.6369)
 if HAS_LOGO then
   local ld = add("Loader", "Team1LogoFile", COL + 16, ROW + 3)
   if ld then
-    pcall(function() ld.Clip[1] = (LOGO_FILE:gsub("/", "\\")) end)
+    pcall(function() ld.Clip[1] = IS_WIN and (LOGO_FILE:gsub("/", "\\")) or LOGO_FILE end)
     local srcPx = 600
     pcall(function()
       local a = ld:GetAttrs()
@@ -689,7 +718,7 @@ local function makeTag(side)
   local pv = (type(TAG_PREVIEW) == "table") and TAG_PREVIEW or nil
   local style = (pv and pv.style) or TAG_STYLE
   local shown = (pv and ((pv.side == 2) and 2 or 1) == side) and 1.0 or 0.0
-  local label = (pv and pv.text) or "SET POINT"
+  local label = (pv and pv.text) or POINT_TAG_SET
 
   local bgCol, bgA, txtCol = BLACK, 0.74, WHITE
   if style == "solid" then bgCol, bgA, txtCol = team, 1.0, (side == 1) and BLACK or WHITE
@@ -785,7 +814,7 @@ end
 -- em box (ascender to descender), but "SET 1" is all caps with no descenders,
 -- so centring the box leaves the visible glyphs low. This nudge optically
 -- centres the caps instead of the box.
-local pillText = text("SetNumber", "SET 1", pillTxt, WHITE, pillTxtA,
+local pillText = text("SetNumber", PERIOD_LABEL .. " 1", pillTxt, WHITE, pillTxtA,
                       0.5, PILL_Y + pillTxt * 0.118, COL + 18, ROW + 2)
 if pillBold then setv(pillText, "Style", "Bold") end
 -- NOTE: in Text+ CharacterSpacing is a MULTIPLIER (1.0 = normal).
@@ -865,7 +894,7 @@ comp:Unlock()
 --------------------------------------------------------------------------------
 
 print("=====================================================")
-print(" Volleyball scoreboard built.")
+print(" " .. tostring(opt("name", "Volleyball")) .. " scoreboard built.")
 print(string.format(" %d merges, chained left to right.", mergeCount))
 print(string.format(" Teams: %s  vs  %s", TEAM1_NAME, TEAM2_NAME))
 print(HAS_LOGO and (" Team 1 logo: " .. LOGO_FILE)
@@ -887,8 +916,12 @@ if CLEAR_EXISTING then
   print("")
 end
 
-print(" If a serve ball is missing, check the icon is still at:")
-print("   " .. SERVE_ICON_PATH)
+if SHOW_SERVE then
+  print(" If a serve ball is missing, check the icon is still at:")
+  print("   " .. SERVE_ICON_PATH)
+else
+  print(" Serve indicator: hidden by sport config")
+end
 
 if #warnings > 0 then
   print("")
