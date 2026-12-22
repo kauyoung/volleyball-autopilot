@@ -1,5 +1,5 @@
 -- Badminton sport config for build-scoreboard.lua and apply-match.lua.
--- Best of 3 games to 21, win by 2.
+-- Best of 3 games to 21, win by 2, first to 30 at 29-29.
 return {
   name             = "Badminton",
   period_label     = "GAME",
@@ -17,6 +17,8 @@ return {
   decider_target   = 21,
   decider_from_set = 3,
   win_by           = 2,
+  point_cap        = 30,
+  use_match_format = false,     -- ignore the volleyball targets the phone scorekeeper writes
   pop_mode         = "plus1",
   auto_align_sets  = false,
   names_uppercase  = true,

@@ -20,6 +20,8 @@ return {
   decider_target   = 15,
   decider_from_set = 3,
   win_by           = 2,
+  point_cap        = 0,         -- 0 = no cap
+  use_match_format = true,      -- use the set targets written by the phone scorekeeper
   pop_mode         = "plus1",   -- "plus1" | "increase" | "none"
   auto_align_sets  = true,
   names_uppercase  = true,

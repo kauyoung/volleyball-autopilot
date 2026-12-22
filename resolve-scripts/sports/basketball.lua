@@ -10,6 +10,7 @@ return {
   team1_rgb        = { 0.96,  0.55,  0.18  },   -- orange
   team2_rgb        = { 0.42,  0.74,  1.00  },   -- sky blue
   show_point_tags  = false,
+  use_match_format = false,
   pop_mode         = "increase",   -- pops on +1, +2, +3
   auto_align_sets  = false,
   names_uppercase  = true,

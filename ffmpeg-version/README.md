@@ -59,6 +59,11 @@ number if needed.
 - `--lead-in SECONDS` and `--lead-out SECONDS` change the 15-second buffers.
   Long set breaks and time-outs are shortened with hard cuts. `--keep-breaks`
   keeps them.
+- `--sport badminton` or `--sport basketball` changes the labels, colours and
+  scoring rules. You can also give your own `.lua` or `.json` settings file; copy
+  one from `../resolve-scripts/sports/`. Keep that folder if you use a sport name.
+  The phone scorekeeper only knows volleyball rules, so check games won.
+- A new point flashes in the team's colour. `--no-flash` turns that off.
 - `--height 1080` caps the output height. `--encoder cpu` uses software
   encoding. The default tests hardware encoders before choosing one.
 - `--logo1 TEAM1.png` and `--logo2 TEAM2.png` add optional logos.

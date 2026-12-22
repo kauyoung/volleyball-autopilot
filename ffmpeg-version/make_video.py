@@ -22,10 +22,22 @@ HERE = Path(__file__).resolve().parent
 CLIP_EXTENSIONS = {".mp4", ".mov", ".m4v"}
 OUTPUT_MARKER = "Volleyball Scoreboard / make_video.py"
 AUDIO_RATE = 48000
+FLASH_SECONDS = 0.55  # a new point shows in the team's colour this long
 AAC_FRAME = 1024  # allow one packet (21 ms) in the reported length
 RATES = tuple(Fraction(rate) for rate in (
     "24000/1001", "24", "25", "30000/1001", "30", "50", "60000/1001", "60"
 ))
+SPORTS_FOLDER = HERE.parent / "resolve-scripts" / "sports"
+# Volleyball. The files in resolve-scripts/sports/ override any of these; the
+# other settings in those files are for the Resolve scripts only.
+DEFAULT_SPORT = {
+    "name": "Volleyball", "period_label": "SET", "sets_label": "SETS",
+    "show_sets": True, "show_serve": True, "show_point_tags": True, "names_uppercase": True,
+    "serve_icon": "", "team1_rgb": (0.439, 0.835, 0.286), "team2_rgb": (0.42, 0.74, 1.0),
+    "point_tag_set": "SET POINT", "point_tag_match": "MATCH POINT",
+    "use_match_format": True, "sets_to_win": 2, "set_target": 25, "decider_target": 15,
+    "decider_from_set": 3, "win_by": 2, "point_cap": 0, "pop_mode": "plus1",
+}
 HDR_TRANSFERS = {"arib-std-b67", "smpte2084"}
 
 
@@ -60,8 +72,9 @@ class Match:
     offset: float
     events: list[Event]
     timeouts: list[tuple[float, float | None]]
+    sport: dict
     best: bool
-    num_sets: int
+    to_win: int
     target: int
     decider: int
     forced_sets: set[int]
@@ -96,7 +109,71 @@ def list_value(value, label):
     return value
 
 
-def read_match(path):
+def read_lua_table(text):
+    """Read the flat `return { key = value, ... }` tables in resolve-scripts/sports/."""
+    config = {}
+    value = r"""("[^"]*"|'[^']*'|\{[^{}]*\}|[^\s,{}"']+)"""
+    for line in text.splitlines():
+        found = re.match(r"\s*(\w+)\s*=\s*" + value + r"\s*,?\s*(?:--.*)?$", line)
+        if not found:
+            continue
+        key, raw = found.groups()
+        if raw in ("true", "false"):
+            config[key] = raw == "true"
+        elif raw[0] in "\"'":
+            config[key] = raw[1:-1]
+        elif raw[0] == "{":
+            config[key] = [number(part, key) for part in raw[1:-1].split(",") if part.strip()]
+        elif raw != "nil":
+            config[key] = number(raw, key)
+    return config
+
+
+def sport_settings(choice=None, inline=None):
+    """Merge volleyball defaults, a sport name or file, and the match file's own "sport"."""
+    config = {}
+    if choice:
+        path = Path(choice)
+        if path.suffix.lower() not in (".lua", ".json"):
+            path = SPORTS_FOLDER / f"{choice.lower()}.lua"
+        if not path.is_file():
+            known = ", ".join(sorted(p.stem for p in SPORTS_FOLDER.glob("*.lua"))) or "none found"
+            raise VideoError(f"Unknown sport {choice}. Use one of these ({known}) or a .lua/.json file.")
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+            config = (read_lua_table(text) if path.suffix.lower() == ".lua"
+                      else object_value(json.loads(text), "The sport file"))
+        except (json.JSONDecodeError, UnicodeError):
+            raise VideoError(f"Could not read the sport file {path.name}.") from None
+    config = {**config, **(inline or {})}
+    sport = dict(DEFAULT_SPORT)
+    for key, default in DEFAULT_SPORT.items():
+        value = config.get(key)
+        if value is None:
+            continue
+        label = f"Sport setting {key}"
+        if key == "serve_icon" and value is False:
+            sport["show_serve"] = False
+        elif isinstance(default, bool):
+            if not isinstance(value, bool):
+                raise VideoError(f"{label} must be true or false.")
+            sport[key] = value
+        elif isinstance(default, int):
+            sport[key] = integer(value, label, 0 if key == "point_cap" else 1)
+        elif isinstance(default, tuple):
+            if not isinstance(value, (list, tuple)) or len(value) != 3:
+                raise VideoError(f"{label} must be three numbers from 0 to 1.")
+            sport[key] = tuple(min(1, max(0, number(part, label))) for part in value)
+        elif not isinstance(value, str):
+            raise VideoError(f"{label} must be text.")
+        else:
+            sport[key] = value
+    if sport["pop_mode"] not in ("plus1", "increase", "none"):
+        raise VideoError("Sport setting pop_mode must be plus1, increase or none.")
+    return sport
+
+
+def read_match(path, sport_choice=None):
     try:
         data = object_value(json.loads(path.read_text(encoding="utf-8-sig")), "The match")
     except (json.JSONDecodeError, UnicodeError):
@@ -119,14 +196,21 @@ def read_match(path):
             raise VideoError(f"{label} needs both scores.")
         events.append(Event(t, set_no, *values))
     fmt = object_value(data.get("format") or {}, "format")
+    inline = data.get("sport")
+    sport = sport_settings(sport_choice, inline if isinstance(inline, dict) else None)
+    # The phone scorekeeper always writes volleyball targets, so a sport can opt out.
+    if not sport["use_match_format"]:
+        fmt = {}
     best = fmt.get("mode", "best") == "best"
-    num_sets = integer(fmt.get("sets") or 3, "Number of sets", 1) if best else 0
+    to_win = (integer(fmt["sets"], "Number of sets", 1) // 2 + 1 if best and fmt.get("sets")
+              else sport["sets_to_win"])
     names = []
     for key, default in (("team1", "Home Team"), ("team2", "Away Team")):
         name = data.get(key) or default
         if not isinstance(name, str):
             raise VideoError(f"{key} must be a team name.")
-        names.append(" ".join(name.upper().split()) or default.upper())
+        name = " ".join(name.split()) or default
+        names.append(name.upper() if sport["names_uppercase"] else name)
     timeouts = []
     for item in list_value(data.get("timeouts", []), "timeouts"):
         tap = object_value(item, "Time-out")
@@ -137,8 +221,9 @@ def read_match(path):
                            - number(tap["wms"], "Time-out tap")) / 1000
         timeouts.append((start, end))
     return Match(tuple(names), number(data.get("offset", 0), "Match offset"), events,
-                 timeouts, best, num_sets, integer(fmt.get("pts") or 25, "Set target", 1),
-                 integer(fmt.get("decider") or 15, "Deciding-set target", 1),
+                 timeouts, sport, best, to_win,
+                 integer(fmt.get("pts") or sport["set_target"], "Set target", 1),
+                 integer(fmt.get("decider") or sport["decider_target"], "Deciding-set target", 1),
                  {integer(n, "Forced set", 1)
                   for n in list_value(data.get("forcedSets", []), "forcedSets")})
 
@@ -185,35 +270,68 @@ def sync_shift(match, first_point, offset):
     return offset or 0
 
 
-def point_tag(match, event, final_in_set):
-    high, low = sorted((event.score1, event.score2), reverse=True)
+def point_tags(match, event, final_in_set):
+    """The tag for each team. Both have one when a point cap makes the next point decide."""
+    sport = match.sport
+    scores = (event.score1, event.score2)
     # The phone applies the deciding-set target from set three onward in best mode.
-    target = match.decider if match.best and event.set_no >= 3 else match.target
-    forced = final_in_set and event.set_no in match.forced_sets and high > low
-    if high == 0 or forced or (high >= target and high - low >= 2):
-        return (0, "")
-    if high + 1 < target or high <= low:
-        return (0, "")
-    side = 1 if event.score1 > event.score2 else 2
-    won = event.sets1 if side == 1 else event.sets2
-    match_point = match.best and won + 1 >= match.num_sets // 2 + 1
-    return (side, "MATCH POINT" if match_point else "SET POINT")
+    decider = match.best and event.set_no >= sport["decider_from_set"]
+    target = match.decider if decider else match.target
+    cap = sport["point_cap"]
+
+    def wins(mine, theirs):
+        return mine > theirs and ((mine >= target and mine - theirs >= sport["win_by"])
+                                  or (cap and mine >= cap))
+    forced = final_in_set and event.set_no in match.forced_sets and scores[0] != scores[1]
+    if not sport["show_point_tags"] or not any(scores) or forced or wins(max(scores), min(scores)):
+        return ("", "")
+    tags = []
+    for mine, theirs, won in ((*scores, event.sets1), (*reversed(scores), event.sets2)):
+        match_point = match.best and won + 1 >= match.to_win
+        tag = sport["point_tag_match" if match_point else "point_tag_set"]
+        tags.append(tag if wins(mine + 1, theirs) else "")
+    return tuple(tags)
+
+
+def flash_side(sport, previous, event):
+    """The team whose score should flash: 1, 2 or 0 for neither."""
+    if sport["pop_mode"] == "none" or previous is None or previous.set_no != event.set_no:
+        return 0
+    gains = (event.score1 - previous.score1, event.score2 - previous.score2)
+    for side, gain in enumerate(gains, 1):
+        if gain == 1 or (gain > 1 and sport["pop_mode"] == "increase"):
+            return side
+    return 0
 
 
 def state_timeline(match, bias):
     last = {event.set_no: event for event in match.events}
     timeline = []
+    previous = None
+    flash_until = -math.inf
+    flash = 0
     for event in match.events:
         final = last[event.set_no]
         final_score = (event.score1, event.score2) == (final.score1, final.score2)
-        side, tag = point_tag(match, event, final_score)
-        state = (event.set_no, event.score1, event.score2, event.sets1, event.sets2,
-                 event.serve, side, tag)
         t = event.t + bias
+        if timeline and flash and flash_until < t:
+            timeline.append((flash_until, (*timeline[-1][1][:-1], 0)))
+            flash = 0
+        new_flash = flash_side(match.sport, previous, event)
+        if new_flash:
+            flash, flash_until = new_flash, t + FLASH_SECONDS
+        elif previous and (previous.set_no, previous.score1, previous.score2) != (
+                event.set_no, event.score1, event.score2):
+            flash = 0  # a correction or a new set ends the flash
+        previous = event
+        state = (event.set_no, event.score1, event.score2, event.sets1, event.sets2,
+                 event.serve, *point_tags(match, event, final_score), flash)
         if timeline and timeline[-1][0] == t:
             timeline[-1] = (t, state)
         elif not timeline or timeline[-1][1] != state:
             timeline.append((t, state))
+    if flash:
+        timeline.append((flash_until, (*timeline[-1][1][:-1], 0)))
     return timeline
 
 
@@ -456,7 +574,7 @@ def plan_pieces(clips, ranges, rate):
 def piece_states(piece, timeline, times, rate, final_piece=False):
     first_time = piece.joined_start + max(0, float(piece.first_frame / rate) - piece.output_start)
     index = bisect_right(times, first_time + 1e-9)
-    initial = timeline[index - 1][1] if index else (1, 0, 0, 0, 0, 0, 0, "")
+    initial = timeline[index - 1][1] if index else (1, 0, 0, 0, 0, 0, "", "", 0)
     changes = [(0, initial)]
     for i in range(index, len(timeline)):
         t, state = timeline[i]
@@ -502,13 +620,13 @@ def write_concat(path, entries, rate, image_list=False):
 class Boards:
     """Draw and cache a small transparent PNG for each scoreboard state."""
 
-    def __init__(self, picture, names, logos, work):
+    def __init__(self, picture, names, logos, work, sport):
         try:
             from PIL import Image, ImageDraw, ImageFont
         except ImportError:
             raise VideoError("Pillow is missing. Run python -m pip install -r requirements.txt.") from None
         self.Image, self.Draw, self.Font = Image, ImageDraw.Draw, ImageFont.truetype
-        self.names, self.work = names, work
+        self.names, self.work, self.sport = names, work, sport
         self.files, self.fonts = {}, {}
         self.width = even(min(picture.height * 1.20, picture.width * .95))
         self.unit = min(picture.height / 1080, self.width / 940) * 3
@@ -517,8 +635,11 @@ class Boards:
         self.y = max(0, 2 * (round((picture.height * .90 - self.height) / 2)))
         self.signal = {"arib-std-b67": .75, "smpte2084": .58}.get(picture.transfer, 1)
         self.logos = [self.load_icon(p, 57) if p else None for p in logos]
-        icon = HERE.parent / "assets" / "volleyball-serve-icon-bold.png"
-        self.ball = self.load_icon(icon, 30) if icon.is_file() else None
+        if sport["serve_icon"]:
+            self.ball = self.load_icon(Path(sport["serve_icon"]), 30)
+        else:
+            icon = HERE.parent / "assets" / "volleyball-serve-icon-bold.png"
+            self.ball = self.load_icon(icon, 30) if icon.is_file() else None
 
     def load_icon(self, path, size):
         try:
@@ -575,12 +696,13 @@ class Boards:
         return name
 
     def draw(self, state):
-        set_no, score1, score2, sets1, sets2, serve, side, tag = state
+        set_no, score1, score2, sets1, sets2, serve, *tags, flash = state
+        sport = self.sport
         w, h = self.width * 3, self.height * 3
         u = self.unit
         image = self.Image.new("RGBA", (w, h))
         draw = self.Draw(image)
-        green, blue = "#70D549", "#6BBDFF"
+        colours = [tuple(round(part * 255) for part in sport[key]) for key in ("team1_rgb", "team2_rgb")]
         dark, centre, outline = (2, 3, 3, 189), (42, 42, 42, 197), (155, 155, 155, 95)
         bar_top, bottom, mid = h - 80*u, h - 2*u, h - 41*u
         tab_top = bar_top - 34*u
@@ -590,17 +712,20 @@ class Boards:
         draw.rounded_rectangle((x2, tab_top, x3, bar_top+9*u), 5*u, centre, outline, line)
         draw.rectangle((x2, bar_top, x3, bottom), centre, outline, line)
         draw.rectangle((x2+line, bar_top-line, x3-line, bar_top+line), centre)
-        for x in (x1, x4):
+        if not sport["show_sets"]:
+            x1, x4 = x2, x3  # the names get the room of the hidden cells
+        for x in (x1, x4) if sport["show_sets"] else ():
             draw.line((x, bar_top, x, bottom), fill=outline, width=line)
         draw.line((xc, bar_top+14*u, xc, bottom-14*u), fill=(205, 205, 205, 147), width=line)
-        self.label(draw, f"S E T   {set_no}", xc, tab_top+16*u, 20,
+        self.label(draw, f"{' '.join(sport['period_label'])}   {set_no}", xc, tab_top+16*u, 20,
                    width=x3-x2-6*u, minimum=12, bold=True)
-        for value, x in ((sets1, (x1+x2)/2), (sets2, (x3+x4)/2)):
-            self.label(draw, "S E T S", x, mid-15*u, 15, width=x2-x1-4*u, minimum=9, bold=True)
+        for value, x in ((sets1, (x1+x2)/2), (sets2, (x3+x4)/2)) if sport["show_sets"] else ():
+            self.label(draw, " ".join(sport["sets_label"]), x, mid-15*u, 15, width=x2-x1-4*u, minimum=9, bold=True)
             self.label(draw, str(value), x, mid+12*u, 32, width=x2-x1-4*u, minimum=14)
-        for value, x in ((score1, (x2+xc)/2), (score2, (xc+x3)/2)):
-            self.label(draw, str(value), x, mid+2*u, 58, width=xc-x2-6*u, minimum=20, bold=True)
-        for i, colour in enumerate((green, blue), 1):
+        for i, (value, x) in enumerate(((score1, (x2+xc)/2), (score2, (xc+x3)/2)), 1):
+            self.label(draw, str(value), x, mid+2*u, 58, width=xc-x2-6*u, minimum=20, bold=True,
+                       ink=colours[i-1] if flash == i else "white")
+        for i, colour in enumerate(colours, 1):
             left = i == 1
             edge, divider, direction = (0, x1, 1) if left else (w, x4, -1)
             accent = edge + direction*10*u
@@ -611,7 +736,7 @@ class Boards:
                 logo_x = start if left else start - logo.width
                 image.alpha_composite(logo, (round(logo_x), round(mid-logo.height/2)))
                 start += direction*(logo.width + 8*u)
-            if serve == i:
+            if serve == i and sport["show_serve"]:
                 x = finish - direction*9*u
                 if self.ball:
                     image.alpha_composite(self.ball, (round(x-self.ball.width/2),
@@ -621,11 +746,12 @@ class Boards:
                 finish -= direction*32*u
             self.label(draw, self.names[i-1], start, mid, 34, width=direction*(finish-start),
                        align="left" if left else "right", bold=True)
-            if side == i:
+            if tags[i-1]:
                 a = 21*u if left else w-211*u
                 b = 211*u if left else w-21*u
                 draw.rounded_rectangle((a, tab_top, b, bar_top-5*u), 8*u, dark)
-                self.label(draw, tag, (a+b)/2, tab_top+14*u, 22, ink=colour, bold=True)
+                self.label(draw, tags[i-1], (a+b)/2, tab_top+14*u, 22, ink=colour,
+                           width=b-a-12*u, minimum=12, bold=True)
         if self.signal != 1:
             red, green_layer, blue_layer, alpha = image.split()
             dim = [round(i * self.signal) for i in range(256)]
@@ -953,7 +1079,7 @@ def render(pieces, points, match, bias, picture, output, args):
     timeline = state_timeline(match, bias)
     times = [t for t, _ in timeline]
     with work_directory(output.parent) as work:
-        boards = Boards(picture, match.names, (args.logo1, args.logo2), work)
+        boards = Boards(picture, match.names, (args.logo1, args.logo2), work, match.sport)
         if args.preview:
             preview_frames(points, pieces, timeline, times, picture, boards, output, work)
             return
@@ -1000,6 +1126,9 @@ def arguments(argv):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preview", action="store_true", help="save a few PNG frames for checking sync")
     mode.add_argument("--dry-run", action="store_true", help="print the plan without creating files")
+    parser.add_argument("--sport", metavar="NAME|FILE",
+                        help="volleyball (default), badminton, basketball or a sport settings file")
+    parser.add_argument("--no-flash", action="store_true", help="do not flash a new score in the team colour")
     parser.add_argument("--lead-in", type=nonnegative_argument, default=15, metavar="SECONDS",
                         help="footage before the first point (default 15)")
     parser.add_argument("--lead-out", type=nonnegative_argument, default=15, metavar="SECONDS",
@@ -1014,7 +1143,9 @@ def arguments(argv):
 
 def run(args):
     match_path, paths = discover_inputs(args)
-    match = read_match(match_path)
+    match = read_match(match_path, args.sport)
+    if args.no_flash:
+        match.sport["pop_mode"] = "none"
     if args.offset is not None:
         number(args.offset, "Offset")
     if args.height is not None and args.height < 2:
@@ -1059,6 +1190,7 @@ def run(args):
     if not pieces:
         raise VideoError("The selected footage is shorter than one output frame.")
     frames = pieces[-1].end_frame
+    print(f"Sport: {match.sport['name']}")
     print(f"Sync: JSON offset {match.offset:+.3f} s, shift {shift:+.3f} s, total {bias:+.3f} s.")
     print(f"Keep footage from {begin:.3f} to {end:.3f} s, with {len(cuts)} break cut(s).")
     for start, stop in cuts:

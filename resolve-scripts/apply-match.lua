@@ -564,13 +564,20 @@ end
 -- 25-24 SET POINT again (for whoever leads). Nothing shows once the set is won
 -- or at 0-0. Rules match the scorekeeper's setTarget() (best of 3, set 3 to 15).
 --------------------------------------------------------------------------------
-local FMT = type(match.format) == "table" and match.format or {}
+-- The phone scorekeeper always writes volleyball targets, so a sport config can
+-- set use_match_format = false to keep its own. point_cap: whoever gets there
+-- first wins the set, whatever the lead (badminton: 30).
+local FMT = opt("use_match_format", true) and type(match.format) == "table" and match.format or {}
 local FMT_BEST = (FMT.mode or "best") == "best"
 local SETS_TO_WIN = tonumber(opt("sets_to_win", 2))
 local FMT_PTS = tonumber(FMT.pts) or tonumber(opt("set_target", 25))
 local FMT_DECIDER = tonumber(FMT.decider) or tonumber(opt("decider_target", 15))
 local DECIDER_FROM = tonumber(opt("decider_from_set", 3))
 local WIN_BY = tonumber(opt("win_by", 2))
+local POINT_CAP = tonumber(opt("point_cap", 0)) or 0
+local function winsSet(me, them, target)
+  return me > them and ((me >= target and me - them >= WIN_BY) or (POINT_CAP > 0 and me >= POINT_CAP))
+end
 local function setTarget(setNo) return (FMT_BEST and setNo >= DECIDER_FROM) and FMT_DECIDER or FMT_PTS end
 
 local tagOn  = { {}, {} }
@@ -582,10 +589,10 @@ for _, e in ipairs(match.events) do
   local sets = { tonumber(e.sets1) or 0,  tonumber(e.sets2) or 0 }
   local target = setTarget(tonumber(e.set) or 1)
   local hi, lo = math.max(sc[1], sc[2]), math.min(sc[1], sc[2])
-  local setOver = hi >= target and (hi - lo) >= WIN_BY
+  local setOver = winsSet(hi, lo, target)
   for t = 1, 2 do
     local me, them = sc[t], sc[3 - t]
-    local sp = (not setOver) and (me + 1 >= target) and ((me + 1) - them >= WIN_BY)
+    local sp = (not setOver) and winsSet(me + 1, them, target)
     -- sets[t] is sets already won; if this set is won too, is that the match?
     local mp = sp and FMT_BEST and (sets[t] + 1 >= SETS_TO_WIN)
     tagOn[t][#tagOn[t] + 1] = { f, sp and 1 or 0 }
