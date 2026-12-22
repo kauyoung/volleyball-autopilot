@@ -459,6 +459,11 @@ end
 -- KEYFRAME HELPERS
 --------------------------------------------------------------------------------
 
+-- Attaching a spline also saves a key wherever the playhead is, holding the
+-- node's starting value. Mid-match that shows as a wrong score or set count, so
+-- move to the start first, where that value is the right one.
+comp.CurrentTime = COMP_START_FRAME
+
 local function frameOf(t)
   return math.floor((t + baseOffset) * fps + 0.5) + COMP_START_FRAME
 end
