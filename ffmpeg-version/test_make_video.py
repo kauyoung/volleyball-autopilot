@@ -24,9 +24,9 @@ def write_match(path, events, **fields):
 
 
 class MatchTests(unittest.TestCase):
-    def match(self, events, **fields):
+    def match(self, events, sport=None, **fields):
         with mv.work_directory(mv.HERE) as tmp:
-            return mv.read_match(write_match(Path(tmp) / "match.json", events, **fields))
+            return mv.read_match(write_match(Path(tmp) / "match.json", events, **fields), sport)
 
     def test_parse_and_sync(self):
         match = self.match([event(0, 0, 0), event(11.5, 1, 0), event(14, 1, 0)],
@@ -63,28 +63,69 @@ class MatchTests(unittest.TestCase):
 
     def test_point_tags(self):
         cases = [
-            ({}, event(1, 24, 23), (1, "SET POINT")),
-            ({}, event(1, 24, 24), (0, "")),
-            ({}, event(1, 24, 25, 2, 0, 1), (2, "MATCH POINT")),
-            ({}, event(1, 14, 13, 3, 1, 1), (1, "MATCH POINT")),
-            ({}, event(1, 25, 23, 2, 2, 0), (0, "")),
-            (dict(forcedSets=[1]), event(1, 24, 23, sets1=1), (0, "")),
-            (dict(format=dict(mode="fixed", sets=2)), event(1, 24, 23, 2, 1, 0), (1, "SET POINT")),
-            (dict(format=dict(mode="open", pts=15)), event(1, 13, 14, 6, 1, 4), (2, "SET POINT")),
-            (dict(format=dict(mode="best", sets=5)), event(1, 14, 13, 3, 2, 0), (1, "MATCH POINT")),
-            (dict(format=dict(mode="best", sets=5)), event(1, 13, 14, 5, 2, 2), (2, "MATCH POINT")),
+            ({}, event(1, 24, 23), ("SET POINT", "")),
+            ({}, event(1, 24, 24), ("", "")),
+            ({}, event(1, 24, 25, 2, 0, 1), ("", "MATCH POINT")),
+            ({}, event(1, 14, 13, 3, 1, 1), ("MATCH POINT", "")),
+            ({}, event(1, 25, 23, 2, 2, 0), ("", "")),
+            (dict(forcedSets=[1]), event(1, 24, 23, sets1=1), ("", "")),
+            (dict(format=dict(mode="fixed", sets=2)), event(1, 24, 23, 2, 1, 0), ("SET POINT", "")),
+            (dict(format=dict(mode="open", pts=15)), event(1, 13, 14, 6, 1, 4), ("", "SET POINT")),
+            (dict(format=dict(mode="best", sets=5)), event(1, 14, 13, 3, 2, 0), ("MATCH POINT", "")),
+            (dict(format=dict(mode="best", sets=5)), event(1, 13, 14, 5, 2, 2), ("", "MATCH POINT")),
         ]
         for fields, row, result in cases:
             with self.subTest(fields=fields, row=row):
                 match = self.match([row], **fields)
-                self.assertEqual(mv.point_tag(match, match.events[0], True), result)
+                self.assertEqual(mv.point_tags(match, match.events[0], True), result)
+
+    def test_badminton_rules(self):
+        # The phone writes volleyball targets, which badminton must ignore.
+        phone = dict(mode="best", sets=3, pts=25, decider=15)
+        for row, result in [
+            (event(1, 20, 18), ("GAME POINT", "")), (event(1, 21, 18), ("", "")),
+            (event(1, 20, 20), ("", "")), (event(1, 21, 20), ("GAME POINT", "")),
+            (event(1, 29, 29), ("GAME POINT", "GAME POINT")), (event(1, 30, 29), ("", "")),
+            (event(1, 29, 29, 2, 1, 0), ("MATCH POINT", "GAME POINT")),
+            (event(1, 14, 13, 3, 1, 1), ("", "")),
+            (event(1, 18, 20, 3, 1, 1), ("", "MATCH POINT")),
+        ]:
+            with self.subTest(row=row):
+                match = self.match([row], sport="badminton", format=phone)
+                self.assertEqual(mv.point_tags(match, match.events[0], True), result)
+
+    def test_sport_files(self):
+        self.assertEqual(mv.sport_settings("volleyball"), mv.DEFAULT_SPORT)
+        basketball = mv.sport_settings("Basketball")
+        self.assertEqual((basketball["period_label"], basketball["show_sets"], basketball["show_serve"],
+                          basketball["pop_mode"]), ("Q", False, False, "increase"))
+        self.assertEqual(basketball["team1_rgb"], (0.96, 0.55, 0.18))
+        match = self.match([event(1, 1, 0)], sport="badminton")
+        self.assertEqual(match.sport["period_label"], "GAME")
+        self.assertEqual(mv.sport_settings(None, {"show_serve": False})["show_serve"], False)
+        for bad in ({"team1_rgb": "red"}, {"show_sets": "yes"}, {"win_by": 0}, {"pop_mode": "x"}):
+            with self.subTest(bad=bad), self.assertRaisesRegex(mv.VideoError, "Sport setting"):
+                mv.sport_settings(None, bad)
+        with self.assertRaisesRegex(mv.VideoError, "badminton, basketball, volleyball"):
+            mv.sport_settings("curling")
+
+    def test_score_flash(self):
+        def flashes(rows, sport=None):
+            return [(round(t, 2), state[1], state[2], state[-1])
+                    for t, state in mv.state_timeline(self.match(rows, sport=sport), 0)]
+        rows = [event(0, 0, 0), event(1, 1, 0), event(1.2, 2, 0), event(5, 2, 1), event(9, 2, 0)]
+        self.assertEqual(flashes(rows), [(0, 0, 0, 0), (1, 1, 0, 1), (1.2, 2, 0, 1), (1.75, 2, 0, 0),
+                                         (5, 2, 1, 2), (5.55, 2, 1, 0), (9, 2, 0, 0)])
+        three = [event(0, 0, 0), event(1, 0, 3)]
+        self.assertEqual(flashes(three)[-1], (1, 0, 3, 0))
+        self.assertEqual(flashes(three, "basketball")[1:], [(1, 0, 3, 2), (1.55, 0, 3, 0)])
 
     def test_timeline_across_a_cut_and_final_repeat(self):
         rows = [event(0, 0, 0), event(1, 1, 0), event(3.22, 25, 23, sets1=1),
                 event(9.10, 0, 1, 2, 1), event(12, 0, 25, 2, 1, 1),
                 event(13, 0, 25, 2, 1, 1)]
         timeline = mv.state_timeline(self.match(rows), 0)
-        self.assertEqual(len(timeline), 5)
+        self.assertEqual(len(timeline), 6)  # five scores and the end of one flash
         clip = mv.Clip(Path("clip.mov"), 0, None, 0, 20, Fraction(320), Fraction(180),
                        Fraction(30), "", "", "")
         pieces = mv.plan_pieces([clip], [(0, 4.02), (8, 14)], Fraction(30))
@@ -93,8 +134,8 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(pieces[1].end_frame, 301)
         changes = mv.piece_states(pieces[1], timeline, times, Fraction(30))
         self.assertEqual(changes[0][1][:3], (1, 25, 23))
-        self.assertEqual(changes[1], (33, (2, 0, 1, 1, 0, 0, 0, "")))
-        last = (2, 25, 23, 1, 0, 1, 0, "")
+        self.assertEqual(changes[1], (33, (2, 0, 1, 1, 0, 0, "", "", 0)))
+        last = (2, 25, 23, 1, 0, 1, "", "", 0)
         changes = mv.piece_states(pieces[1], [(13.999, last)], [13.999], Fraction(30),
                                   final_piece=True)
         self.assertEqual(changes[-1], (179, last))

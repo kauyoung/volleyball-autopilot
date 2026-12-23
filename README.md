@@ -257,6 +257,32 @@ to find every line that needs a personal value.
    YouTube chapters need at least three timestamps, starting at 0:00 — for
    a two-set match add a third (e.g. "Match point").
 
+## Other sports
+
+Everything defaults to volleyball. The manual Resolve scripts and the
+[simple ffmpeg version](ffmpeg-version/README.md) can also use the sport
+settings in `resolve-scripts/sports/`. In Resolve, set `_G.SCOREBOARD_SPORT` (or
+`SPORT_CONFIG` in `run-overlay.lua`) to the file's path; in the ffmpeg version,
+add `--sport badminton`. The hands-off workflow in `automation/` is volleyball only.
+
+The phone scorekeeper has no badminton or basketball mode yet: it adds one point
+per tap and ends sets by volleyball rules, so games won can be wrong in its file.
+
+- `resolve-scripts/sports/volleyball.lua` — default behavior (`SET` / `SETS`, 25/15 win by 2, `SET POINT` / `MATCH POINT`, pop on `+1`).
+- `resolve-scripts/sports/badminton.lua` — `GAME` / `GAMES`, 21/21 win by 2 with a cap at 30, `GAME POINT` / `MATCH POINT`, `auto_align_sets = false`.
+- `resolve-scripts/sports/basketball.lua` — `Q`, hides `SETS`, serve icon, and point tags, pops on any score increase (`+1`/`+2`/`+3`), `auto_align_sets = false`.
+
+Each config is a plain Lua table (`return { ... }`) controlling labels
+(`period_label`, `sets_label`, `point_tag_set`, `point_tag_match`), visibility
+(`show_sets`, `show_serve`, `show_point_tags`), icons and colours (`serve_icon`,
+`team1_rgb`, `team2_rgb`), scoring rules (`sets_to_win`, `set_target`,
+`decider_target`, `decider_from_set`, `win_by`, `point_cap`, and
+`use_match_format`, which says whether set targets in the match file win over
+these), animation (`pop_mode`:
+`"plus1"`, `"increase"`, or `"none"`), and layout (`names_uppercase`,
+`pill_style`, `bar_width`, `auto_align_sets`). The ffmpeg version ignores
+`pill_style`, `bar_width` and `auto_align_sets`.
+
 ## Google Drive auto-upload (optional)
 
 <details>
@@ -333,9 +359,10 @@ Turn it off with `AUTO_ALIGN_SETS = false`.
 | `footage-conversion/convert-footage.bat` | Double-click-to-run converter. Finds the newest dated match folder, converts every `DJI_*.mov`/`.mp4` from HEVC to H.264 (hardware-accelerated), preserves exact filenames, keeps the originals in a `raw_originals` backup folder. Safe to re-run — skips anything already converted. |
 | `footage-conversion/convert-one.ps1` | Helper script `convert-footage.bat` calls per clip — shows a live percent/ETA progress bar during conversion. Not meant to be run by hand. |
 | `resolve-scripts/assemble-match.lua` | Run once per match from Resolve's Console. Imports every clip from the newest match folder and builds a gap-free timeline at the right resolution/frame rate. Prints a verification report — total length vs. sum of source clips, and a chapter-order sanity check — so a bad import shows up as text instead of a silent, drifting overlay. |
-| `resolve-scripts/build-scoreboard.lua` | Builds the entire scoreboard's Fusion node graph from scratch: bar, score cells, team names, sets, serve indicator, "SET n" tab, SET POINT / MATCH POINT tags, optional team logo, outline, sheen, drop shadow and an overall fade. Team names are anchored on their outer edge, so both sit the same distance from the ends of the bar whatever their length. Look is configurable at the top (`BAR_WIDTH`, `BAR_RAISE`, `PILL_STYLE`, fonts, colours). Run once per match. |
-| `resolve-scripts/apply-match.lua` | Reads a match JSON file (see below) and writes keyframes onto the nodes `build-scoreboard.lua` created — score, sets, set number and serve indicator as instant "step" changes, plus the motion (score/sets pops, SET POINT / MATCH POINT tags worked out from the score, set-change dips, fade in/out). Also sets the team names from the file and **automatically re-aligns each set to its clip join** (see below). |
-| `resolve-scripts/run-overlay.lua` | Convenience wrapper — runs `build-scoreboard.lua` then `apply-match.lua` back to back. |
+| `resolve-scripts/build-scoreboard.lua` | Builds the entire scoreboard's Fusion node graph from scratch: bar, score cells, team names, sets, serve indicator, "SET n" tab, SET POINT / MATCH POINT tags, optional team logo, outline, sheen, drop shadow and an overall fade. Team names are anchored on their outer edge, so both sit the same distance from the ends of the bar whatever their length. Reads optional sport configs via `_G.SCOREBOARD_SPORT` (defaults to volleyball). Run once per match. |
+| `resolve-scripts/apply-match.lua` | Reads a match JSON file (see below) and writes keyframes onto the nodes `build-scoreboard.lua` created — score, sets, set number and serve indicator as instant "step" changes, plus the motion (score/sets pops, SET POINT / MATCH POINT tags worked out from the score, set-change dips, fade in/out). Also sets the team names from the file, honors optional sport configs via `_G.SCOREBOARD_SPORT` (and `match.format`), works cross-platform on Windows and macOS, and **automatically re-aligns each set to its clip join** (see below). |
+| `resolve-scripts/run-overlay.lua` | Convenience wrapper — runs `build-scoreboard.lua` then `apply-match.lua` back to back, with optional `SPORT_CONFIG` and `MATCH_FILE` overrides. |
+| `resolve-scripts/sports/*.lua` | Sport-specific configuration tables (`volleyball.lua`, `badminton.lua`, `basketball.lua`) shared by the Resolve scripts and the ffmpeg version. |
 | `scorekeeper/volleyball-scorekeeper.html` | Self-contained scorekeeping web app with a guided, one-screen-at-a-time flow in plain words, simple enough for a stand-in parent: who's playing → start recording on the camera + START → two giant team buttons with an UNDO bar that stays at the bottom → set-over screen (stop the camera for the break) → a 30-second countdown → FINISH MATCH. Timestamps every event, survives the page being closed mid-match, and exports the JSON file the Lua scripts consume — or sends it to Google Drive automatically (below). A **Time-out** button (tap again for "Time-out over"; UNDO cancels) records time-outs so the automated workflow can cut them out. It also silently notes when the page goes to the background and comes back, so the workflow can double-check the camera's clock. |
 | `scorekeeper/scorekeeper-drive-upload.gs` | Optional Google Apps Script "web app" that receives the match file from the scorekeeper and saves it into a Drive folder, so nobody has to export or email anything. |
 | `tools/make-thumbnail.py` | Builds a 1280×720 YouTube thumbnail from the match file and a frame of the finished video: date, team names, team logo, and one score tile per set. |
