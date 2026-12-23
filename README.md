@@ -31,7 +31,7 @@ for a subscription filming/scoring service.
 - **One approval per match**: a review sheet of every key moment. Nothing flagged? It can upload by itself (auto-upload, off by default); anything flagged waits for your OK.
 - **YouTube-ready output**: one 4K60 10-bit H.265 file, exported about 2.4x faster than with a live Fusion scoreboard, with the title, chapters and thumbnail prepared and the video saved as Unlisted.
 - **A manual path for the free edition of Resolve**: Lua scripts you run from Resolve's Console.
-- **A simple version without Resolve** ([ffmpeg-version/](ffmpeg-version/README.md)): one Python script that turns your clips and match file into a finished video with a scoreboard. Written for Mac, Windows and Linux; tested only on Windows so far. No animated intro, whistle detection or upload.
+- **A simple version without Resolve** ([ffmpeg-version/](ffmpeg-version/README.md)): one Python script that turns your clips and match file into a finished video with a scoreboard. Written for Mac, Windows and Linux; tested on Windows and Mac, not yet on Linux. No animated intro, whistle detection or upload.
 
 ## Set it up for your team (with Claude)
 

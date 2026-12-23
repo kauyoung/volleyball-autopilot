@@ -76,4 +76,4 @@ number if needed.
   rally, or camera-gap detection, and no intro, highlights, or end card.
 
 Run the synthetic tests with `python -B -m unittest -v` from this folder.
-The tests were run on Windows. macOS and Linux have not been tested here.
+Tested on Windows and on a Mac. Linux has not been tested yet.
