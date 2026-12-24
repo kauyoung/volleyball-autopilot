@@ -99,12 +99,11 @@
         // all landed by 3.09 s -> still frame
 
         // ---- out: words leave, the card closes into the scoreboard, the logos land in its logo slots
-        SF.hide(tl, "#info span, #season", EXIT);
-        SF.hide(tl, ".team .sub", EXIT + 0.03);
-        SF.hide(tl, ".team .top, #vs", EXIT + 0.06);
-        SF.close(tl, EXIT + 0.12);
+        SF.hide(tl, "#info span, #season, #vs", EXIT);
+        SF.hide(tl, ".team .top, .team .sub", EXIT, { duration: 0.24 });      // gone before the logos pass
+        SF.close(tl, EXIT + 0.14);
         coins.forEach((c, i) => {
-          tl.to(c.el, { x: SF.SLOT.x[i], y: SF.SLOT.y, scale: SF.SLOT.scale, duration: 1.1, ease: SF.FIRM }, EXIT + 0.1)
+          tl.to(c.el, { x: SF.SLOT.x[i], y: SF.SLOT.y, scale: SF.SLOT.scale, duration: 1.12, ease: SF.FIRM }, EXIT + 0.17)
             .to([c.body, ...c.edges], { opacity: 0, duration: 0.45, ease: "sine.inOut" }, EXIT + 0.3);
           if (!c.logo) tl.to(c.face, { opacity: 0, duration: 0.45, ease: "sine.inOut" }, EXIT + 0.3);   // no logo on the board either
         });
