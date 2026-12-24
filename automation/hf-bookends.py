@@ -32,9 +32,9 @@ WORKERS = "4"                         # per render; intro + FINAL render at the 
 FPS_NUM, FPS_DEN = 60000, 1001
 FPS = FPS_NUM / FPS_DEN
 
-# Intro timing (seconds, at TEMPO 1.7 in motion.js). Keep in step with make-bookends.py.
+# Intro timing (seconds, set in team-intro/index.html). Keep in step with make-bookends.py.
 BUILD_S = 3.145                       # everything on screen ((1.4 + ENTER 0.45) x 1.7)
-RAW_HOLD_S = 0.05                     # hold baked into the template (motion.js INTRO_HOLD)
+RAW_HOLD_S = 0.05                     # hold baked into the template (HOLD in EXIT, team-intro/index.html)
 EXIT_S = 1.7                          # exit, panel gone by ~1.45 s
 
 ENC = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
