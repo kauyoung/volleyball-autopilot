@@ -1,0 +1,40 @@
+/* surface.css (v3, 2026-12-24) - shared look of the intro + FINAL screens. Keep both copies identical. */
+@font-face { font-family: "Newsreader"; font-weight: 200 800; src: url("fonts/newsreader-latin-variable.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-weight: 400 700; src: url("fonts/instrument-sans-latin-wght-normal.woff2") format("woff2"); }
+:root { --team: #70d549; --opp: #6bbdff; --ink: #f7f4ee;
+  --soft: rgba(247,244,238,0.72); --dim: rgba(247,244,238,0.42); --hair: rgba(247,244,238,0.13);
+  --serif: "Newsreader", Georgia, serif; --sans: "Instrument Sans", "Segoe UI", sans-serif; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 3840px; height: 2160px; overflow: hidden; background: transparent; }
+#root { position: relative; width: 3840px; height: 2160px; overflow: hidden; background: transparent;
+  font-family: var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.clip { position: absolute; left: 0; top: 0; }
+/* laid out at 1920x1080, drawn at 4K (fast capture, no upscale) */
+#scene { width: 1920px; height: 1080px; zoom: 2; overflow: hidden; }
+html.preview, html.preview body, html.preview #root { width: 1920px; height: 1080px; }
+html.preview #scene { zoom: 1; }
+#plate { position: absolute; inset: 0; display: none; background: radial-gradient(120% 80% at 50% 108%, #c9a271 0%, #a67c4f 34%, #5d4630 62%, #23262b 63%, #3a4048 100%); }
+html.preview #plate { display: block; }
+
+/* one surface: a full-frame layer clipped to a rounded rectangle, so its content never moves with the edge */
+#scrim, #surface, #surface .bar, #surface .card, #stage { position: absolute; inset: 0; }
+#scrim { background: #0b0a09; opacity: 0; }
+#surface { opacity: 0; }
+#surface .bar { background: rgba(2,3,3,0.74); }              /* = the scoreboard's own fill */
+#surface .card { background: linear-gradient(180deg, #292724 97px, #1b1a18 973px); }
+#rim { position: absolute; border: 1px solid rgba(247,244,238,0.12); box-shadow: 0 30px 90px rgba(0,0,0,0.42); opacity: 0; }
+
+/* logo coin; its box is a point, everything is centred on it */
+.coin { position: absolute; width: 0; height: 0; }
+.coin .edge, .coin .body, .coin .face { position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; border-radius: 50%; }
+.coin .edge { background: linear-gradient(180deg, #8d8980, #3d3a36 48%, #67635c); }
+.coin .body { background: linear-gradient(155deg, #b9b4a9 0%, #5d5953 30%, #35322e 62%, #8b867d 100%); }
+.coin .body::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: radial-gradient(circle at 38% 24%, #35322e 0%, #211f1d 52%, #151412 100%); }
+.coin .body::after { content: ""; position: absolute; inset: 14px; border-radius: 50%; border: 2px solid var(--c); opacity: 0.85; }
+.coin .face { display: grid; place-items: center; }
+.coin img { width: 244px; height: 244px; object-fit: contain; display: block; }
+.coin svg { width: 150px; height: 150px; overflow: visible; }
+
+#measure, #measure2 { position: absolute; left: -9999px; top: 0; white-space: nowrap; visibility: hidden; }
+#measure { font-family: var(--serif); font-weight: 420; letter-spacing: -0.02em; }
+#measure2 { font-family: var(--sans); font-weight: 500; letter-spacing: -0.005em; }
