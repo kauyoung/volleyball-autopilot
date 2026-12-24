@@ -223,7 +223,8 @@ def plan():
         total = INTRO_BUILD + h + INTRO_EXIT
         intro.update({"start_frame": trim_frame + int(round(r * FPS)), "n_frames": int(round(total * FPS)),
                       "hold_end": round(total - 1.6, 3),     # classic (fallback) intro: card fades out here
-                      "sb_in": [round(s + INTRO_BUILD + h + 1.3, 3), round(s + INTRO_BUILD + h + 2.0, 3)]})
+                      # 2026-12-24: the intro closes into the scoreboard's place; the board fades in under it
+                      "sb_in": [round(s + INTRO_BUILD + h + 1.15, 3), round(s + INTRO_BUILD + h + 1.45, 3)]})
         if (r, h) != (INTRO_AT, INTRO_HOLD):
             flags.append(f"first point was tapped {P1r:.1f} s in, so the intro was moved to {r:.1f} s and shortened "
                          f"(on screen {total:.1f} s instead of {INTRO_BUILD + INTRO_HOLD + INTRO_EXIT:.1f} s)")

@@ -74,7 +74,7 @@ def event_name(folder):
     """The tournament / event name the owner gives at the start of the workflow (2026-10-06),
     saved by prepare-match.py setup as <match folder>\\event.txt. '' when none."""
     try:
-        return open(os.path.join(folder, "event.txt"), encoding="utf-8").read().strip().upper()
+        return open(os.path.join(folder, "event.txt"), encoding="utf-8").read().strip()     # as typed (the screen uses sentence case, 2026-12-24)
     except Exception:
         return ""
 
@@ -155,6 +155,22 @@ def intro_name2(p):
     return f"{base} {age}"
 
 
+def _flow(events):
+    """2026-12-24: the lead after every point, one list per set (+ = team 1 ahead), for the line on the
+    FINAL screen. events = [sec, set, s1, s2, ...]; the same "real point" rule as make-bookends.py plan.
+    Anything unexpected -> [] and the screen leaves the line out."""
+    try:
+        sets, prev = {}, None
+        for e in events or []:
+            k = (e[1], e[2], e[3])
+            if prev is not None and k != prev and e[2] + e[3] > 0:
+                sets.setdefault(e[1], []).append(int(e[2]) - int(e[3]))
+            prev = k
+        return [sets[s] for s in sorted(sets)]
+    except (TypeError, ValueError, IndexError, KeyError):
+        return []
+
+
 def build_data(kind, p, logo_for, tdir):
     info = json.load(open(globals().get("INFO_PATH") or os.path.join(WORK, "youtube-info.json"), encoding="utf-8"))
     fmt, detail = _format(info)
@@ -187,7 +203,7 @@ def build_data(kind, p, logo_for, tdir):
         st = p["stats"]
         d.update({"sets": st["sets"], "won": st["won"], "winner": st.get("winner", 0),
                   "decidedBy": st.get("decided_by", "sets"), "total": st["total"], "run": st["run"],
-                  "lead": st["lead"], "matchTime": _mmss(st["match_time"])})
+                  "lead": st["lead"], "matchTime": _mmss(st["match_time"]), "flow": _flow(info.get("events"))})
     return d
 
 
