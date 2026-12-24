@@ -169,15 +169,15 @@
             .fromTo(c.face, { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "sine.inOut" }, c.logo ? 0.05 : 0.7)
             .fromTo([c.body, ...c.edges], { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "sine.inOut" }, 0.7);
         });
-        SF.show(tl, "#kicker", 0.95);
-        SF.show(tl, "#headline", 1.02);
-        SF.show(tl, "#when span", 1.1, { stagger: 0.06 });
+        SF.show(tl, "#kicker", 0.72);
+        SF.show(tl, "#headline", 0.78);
+        SF.show(tl, "#when span", 0.86, { stagger: 0.06 });
 
         // Beat 2 - the table: names, then the scores roll in set by set and the losing score steps back
-        tl.fromTo(".line", { scaleX: 0 }, { scaleX: 1, duration: 1.2, ease: SF.SOFT, stagger: 0.07 }, 1.15);
-        SF.show(tl, ".name", 1.3, { stagger: 0.08, duration: 1 });
-        SF.show(tl, ".head", 1.4, { stagger: 0.04, duration: 1 });
-        const T0 = 1.6, STEP = nSets <= 3 ? 0.22 : 0.55 / (nSets - 1), tWon = T0 + (nSets - 1) * STEP + 0.3;
+        tl.fromTo(".line", { scaleX: 0 }, { scaleX: 1, duration: 1.2, ease: SF.SOFT, stagger: 0.07 }, 0.95);
+        SF.show(tl, ".name", 1.08, { stagger: 0.08, duration: 1 });
+        SF.show(tl, ".head", 1.18, { stagger: 0.04, duration: 1 });
+        const T0 = 1.38, STEP = nSets <= 3 ? 0.22 : 0.55 / (nSets - 1), tWon = T0 + (nSets - 1) * STEP + 0.3;
         cells.forEach(c => {
           const at = c.i < 0 ? tWon : T0 + c.i * STEP;
           SF.roll(tl, c.el, at);
@@ -186,7 +186,7 @@
         });
 
         // Beat 3 - the match draws itself, the stats roll in beside it
-        const b3 = tWon + 0.45;                                    // 2.79 s for 3 sets, 2.9 s at most
+        const b3 = tWon + 0.45;                                    // 2.57 s for 3 sets, 2.68 s at most
         if (chart) {
           SF.show(tl, "#flow .cap, #flow .set", b3 - 0.2, { stagger: 0.05, duration: 1 });
           tl.fromTo("#zero", { opacity: 0 }, { opacity: 1, duration: 0.6, ease: "sine.inOut" }, b3 - 0.1)
